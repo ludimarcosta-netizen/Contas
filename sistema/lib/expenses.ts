@@ -92,12 +92,13 @@ export function publicExpenses(entity: number, year: number | null, month: numbe
 export const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 export function entities() {
-  return database().prepare("SELECT id,name FROM entities ORDER BY name").all() as { id: number; name: string }[];
+  return database().prepare(`SELECT id,name,EXISTS(SELECT 1 FROM entity_logos l WHERE l.entity_id = entities.id) AS has_logo
+    FROM entities ORDER BY name`).all() as { id: number; name: string; has_logo: number }[];
 }
 
 export function publishedYears(entity: number) {
-  return database().prepare("SELECT year, MAX(month) AS latest_month FROM expenses WHERE entity_id = ? AND status = 'published' GROUP BY year ORDER BY year DESC")
-    .all(entity) as { year: number; latest_month: number }[];
+  return database().prepare("SELECT DISTINCT year FROM expenses WHERE entity_id = ? AND status = 'published' ORDER BY year DESC")
+    .all(entity) as { year: number }[];
 }
 
 export function invoicePdf(id: number, owner?: number) {

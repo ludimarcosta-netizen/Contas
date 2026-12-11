@@ -1,0 +1,73 @@
+.public-intro {
+  margin-block: clamp(1.25rem, 3vw, 2rem) 1.25rem;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  border-radius: var(--radius);
+  background: var(--deep);
+  color: var(--surface);
+}
+.public-intro h1 { color: inherit; }
+.public-intro p { color: var(--pale); }
+.public-intro .back-link { display: inline-flex; min-height: 36px; align-items: center; color: var(--pale); font-weight: 600; font-size: .875rem; }
+.public-intro .entity-heading { margin-top: .75rem; gap: clamp(.75rem, 2vw, 1.25rem); }
+.public-intro .entity-heading h1 { font-size: clamp(1.6rem, 3.25vw, 2.7rem); }
+.public-intro .entity-logo { padding: .35rem; }
+
+.directory-intro {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  align-items: end;
+  gap: 1.5rem 2rem;
+  background: var(--pale);
+  color: var(--deep);
+  border: 1px solid var(--green-line);
+}
+.directory-intro p { color: var(--muted); max-width: 34rem; }
+.directory-search { margin: 0; }
+.public-controls { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 1rem; }
+.filter-panel .filter { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.55fr); gap: .75rem; }
+.filter-actions { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1rem; }
+.municipal-transfer { align-content: start; align-items: baseline; gap: .85rem 1rem; background: var(--pale); border-color: var(--green-line); }
+.municipal-transfer h2 { font-size: 1.1rem; }
+.municipal-transfer > strong { flex-basis: 100%; line-height: 1.2; }
+.municipal-authorization { border-color: var(--green-line); }
+.municipal-authorization h3 { color: var(--deep); }
+.municipal-authorization a { font-weight: 600; }
+.creditor-panel { padding: 0; overflow: hidden; }
+.creditor-header { gap: .75rem 1.25rem; padding: clamp(1rem, 3vw, 1.75rem); background: var(--surface); }
+.creditor-total strong { font-size: clamp(1.25rem, 3vw, 1.8rem); color: var(--deep); font-weight: 700; letter-spacing: -.025em; }
+.creditor-panel > .empty { padding: 1.25rem; border-top: 1px solid var(--line); }
+.creditor-row { margin: 0; }
+.creditor-row > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .6rem;
+  list-style: none;
+  min-height: 58px;
+  padding: .85rem clamp(1rem, 3vw, 1.75rem);
+}
+.creditor-row > summary::-webkit-details-marker { display: none; }
+.creditor-row > summary::before { content: "›"; font-weight: 700; color: var(--deep); }
+.creditor-row > summary:focus-visible { outline-offset: -4px; }
+.creditor-row > summary:hover, .creditor-row[open] > summary { background: var(--pale); }
+.creditor-row[open] > summary::before { rotate: 90deg; }
+.creditor-row > summary > strong { float: none; margin: 0; white-space: nowrap; color: var(--deep); }
+.creditor-row .entries { padding: 0 clamp(1rem, 3vw, 1.75rem) 1rem; }
+
+@media (max-width: 760px) {
+  .directory-intro, .public-controls { grid-template-columns: 1fr; }
+  .public-controls { gap: 0; }
+}
+@media (max-width: 520px) {
+  .filter-panel .filter { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filter-panel .filter label:nth-of-type(3) { grid-column: 1 / -1; }
+}
+@media (max-width: 480px) {
+  .municipal-brand { width: 54px; }
+  .header-content { gap: .5rem; }
+  .header-access { padding-inline: .75rem; font-size: .84rem; }
+  .public-intro .entity-heading { align-items: flex-start; }
+  .public-intro .entity-logo { width: 44px; height: 44px; }
+  .creditor-row > summary { gap: .4rem; }
+  .creditor-row > summary > strong { font-size: .85rem; }
+}

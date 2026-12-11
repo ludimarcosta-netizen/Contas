@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { registerEntity, registerMember } from "../../lib/admin";
+import { registerEntity, registerMember, renameEntity } from "../../lib/admin";
 import { requireAdmin } from "../../lib/auth";
+import { saveMunicipalAuthorization, saveMunicipalTransfer } from "../../lib/transfers";
 
 const displayName = z.string().trim().min(2).max(160).transform(value => value.normalize("NFC").replace(/\s+/g, " "));
 
@@ -17,7 +18,61 @@ export async function createEntity(_previous: string, form: FormData) {
   return "Entidade cadastrada.";
 }
 
+type EntityUpdate = { message: string; error: boolean } | null;
+
+export async function updateEntity(id: number, _previous: EntityUpdate, form: FormData): Promise<EntityUpdate> {
+  await requireAdmin();
+  const name = displayName.safeParse(form.get("name"));
+  if (!name.success) return { message: "Informe o nome da entidade.", error: true };
+  if (!Number.isSafeInteger(id) || id < 1 || !renameEntity(id, name.data)) {
+    return { message: "A entidade não existe ou esse nome já está em uso.", error: true };
+  }
+
+  revalidatePath("/admin");
+  revalidatePath("/");
+  revalidatePath("/painel");
+  return { message: "Entidade atualizada.", error: false };
+}
+
 type MemberResult = { error?: string; password?: string };
+
+const municipalTransferInput = z.object({
+  year: z.coerce.number().int().min(1900).max(2100),
+  value: z.string().trim().regex(/^(?:\d{1,9}(?:[,.]\d{1,2})?|\d{1,3}(?:\.\d{3}){1,2}(?:,\d{1,2})?)$/)
+    .transform(input => {
+      const grouped = /^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(input);
+      const [whole, fraction = ""] = (grouped ? input.replaceAll(".", "") : input).split(/[,.]/);
+      return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+    }),
+});
+
+export async function updateMunicipalTransfer(id: number, _previous: EntityUpdate, form: FormData): Promise<EntityUpdate> {
+  const admin = await requireAdmin();
+  const input = municipalTransferInput.safeParse({ year: form.get("year"), value: form.get("value") });
+  if (!input.success) return { message: "Informe o exercício e um valor válido em reais.", error: true };
+  if (!Number.isSafeInteger(id) || id < 1 || !saveMunicipalTransfer(id, input.data.year, input.data.value, admin.id)) {
+    return { message: "Entidade indisponível.", error: true };
+  }
+  revalidatePath("/admin");
+  revalidatePath("/");
+  return { message: "Valor repassado atualizado.", error: false };
+}
+
+export async function updateMunicipalAuthorization(id: number, _previous: EntityUpdate, form: FormData): Promise<EntityUpdate> {
+  const admin = await requireAdmin();
+  const year = z.coerce.number().int().min(1900).max(2100).safeParse(form.get("year"));
+  const address = z.string().trim().max(2048).safeParse(form.get("url"));
+  const url = address.success ? URL.parse(address.data) : null;
+  if (!year.success || !url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    return { message: "Informe o exercício e um endereço válido que comece com http:// ou https://.", error: true };
+  }
+  if (!Number.isSafeInteger(id) || id < 1 || !saveMunicipalAuthorization(id, year.data, url.href, admin.id)) {
+    return { message: "Entidade indisponível.", error: true };
+  }
+  revalidatePath("/admin");
+  revalidatePath("/");
+  return { message: "Link autorizativo atualizado.", error: false };
+}
 
 export async function createMember(_previous: MemberResult, form: FormData): Promise<MemberResult> {
   await requireAdmin();

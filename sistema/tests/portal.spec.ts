@@ -69,7 +69,7 @@ test("lança, protege, publica, filtra e retira nota fiscal pelo portal", async 
   await expect(page.getByRole("status")).toHaveText("Despesa publicada.");
   await visitor.reload();
   await expect(visitor.getByLabel("Exercício")).toHaveValue("2026");
-  await expect(visitor.getByLabel("Mês")).toHaveValue("3");
+  await expect(visitor.getByLabel("Mês")).toHaveValue("");
   await visitor.getByLabel("Exercício").selectOption("2026");
   await visitor.getByLabel("Mês").selectOption("4");
   await visitor.getByRole("button", { name: "Aplicar filtros" }).click();
@@ -111,7 +111,7 @@ test("lança, protege, publica, filtra e retira nota fiscal pelo portal", async 
 
 
 
-test("abre no exercício e mês publicados mais recentes e permite limpar o período", async ({ page }) => {
+test("abre no exercício publicado mais recente com todos os meses e permite limpar o período", async ({ page }) => {
   const db = new DatabaseSync(process.env.DATA_FILE!);
   try {
     const entity = db.prepare("INSERT INTO entities(name) VALUES (?)").run("Entidade Período").lastInsertRowid;
@@ -129,8 +129,8 @@ test("abre no exercício e mês publicados mais recentes e permite limpar o per�
   }
 
   await expect(page.getByLabel("Exercício")).toHaveValue("2025");
-  await expect(page.getByLabel("Mês")).toHaveValue("6");
-  await expect(page.getByText("1 credor(es) · 1 lançamento(s)")).toBeVisible();
+  await expect(page.getByLabel("Mês")).toHaveValue("");
+  await expect(page.getByText("1 credor(es) · 2 lançamento(s)")).toBeVisible();
   await page.getByRole("link", { name: "Limpar", exact: true }).click();
   await expect(page.getByLabel("Exercício")).toHaveValue("");
   await expect(page.getByLabel("Mês")).toHaveValue("");

@@ -1,0 +1,26 @@
+services:
+  portal:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      COOKIE_SECURE: "true"
+    expose:
+      - "3105"
+    volumes:
+      - portal-data:/app/database
+    networks:
+      - dokploy-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3105').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+networks:
+  dokploy-network:
+    external: true
+
+volumes:
+  portal-data:

@@ -1,7 +1,9 @@
+import Image from "next/image";
 import Link from "next/link";
 import { PdfLink } from "./pdf-viewer";
 import { connection } from "next/server";
 import { entities, normalize, publicExpenses, publishedYears, type Expense } from "../lib/expenses";
+import { municipalAuthorizations, municipalTransfers } from "../lib/transfers";
 import { documentLabels, field, formatDate, money, months } from "./format";
 
 export default async function Portal({ searchParams }: PageProps<"/">) {
@@ -12,25 +14,32 @@ export default async function Portal({ searchParams }: PageProps<"/">) {
     const search = field(query.busca);
     const rows = entities().filter(row => normalize(row.name).includes(normalize(search)));
     return <>
-      <section className="intro"><h1>Despesas das entidades</h1><p>Consulte credores e notas fiscais das despesas custeadas com recursos públicos.</p></section>
-      <section className="panel">
-        <h2>Entidades participantes</h2>
-        <form className="filter compact">
+      <section className="intro public-intro directory-intro">
+        <div><h1>Despesas das entidades</h1><p>Consulte credores e notas fiscais das despesas custeadas com recursos públicos.</p></div>
+        <form className="filter directory-search">
           <label>Buscar entidade<input type="search" name="busca" defaultValue={search} maxLength={160} placeholder="Nome da entidade" /></label>
           <button>Buscar</button>
         </form>
+      </section>
+      <section className="directory">
+        <h2>Entidades participantes</h2>
         {rows.length ? <ul className="entity-list">{rows.map(row =>
-          <li key={row.id}><Link href={"/?entidade=" + row.id}><span>{row.name}</span><span aria-hidden="true">↗</span></Link></li>
+          <li key={row.id}><Link href={"/?entidade=" + row.id}>
+            <span className="entity-brand">{Boolean(row.has_logo) && <Image src={"/logos/" + row.id} alt="" width={48} height={48} unoptimized className="entity-logo" />}{row.name}</span>
+            <span className="directory-arrow" aria-hidden="true">↗</span></Link></li>
         )}</ul> : <p className="empty">{search ? "Nenhuma entidade encontrada." : "Ainda não há entidades cadastradas."}</p>}
       </section>
     </>;
   }
 
-  const years = publishedYears(selected.id);
-  const defaultPeriod = query.exercicio === undefined && query.mes === undefined ? years[0] : undefined;
-  const year = defaultPeriod?.year ?? years.find(item => String(item.year) === field(query.exercicio))?.year ?? null;
+  const transfers = municipalTransfers(selected.id);
+  const authorizations = municipalAuthorizations(selected.id);
+  const years = Array.from(new Set([...publishedYears(selected.id), ...transfers, ...authorizations].map(row => row.year))).sort((a, b) => b - a);
+  const year = (query.exercicio === undefined ? years[0] : years.find(item => String(item) === field(query.exercicio))) ?? null;
   const monthIndex = months.findIndex((_, i) => String(i + 1) === field(query.mes));
-  const month = defaultPeriod?.latest_month ?? (monthIndex < 0 ? null : monthIndex + 1);
+  const month = monthIndex < 0 ? null : monthIndex + 1;
+  const transfer = transfers.find(row => row.year === year);
+  const authorization = authorizations.find(row => row.year === year);
   const creditor = field(query.credor);
   const rows = publicExpenses(selected.id, year, month, creditor);
   const groups = new Map<string, Expense[]>();
@@ -41,29 +50,47 @@ export default async function Portal({ searchParams }: PageProps<"/">) {
   }
 
   return <>
-    <section className="intro">
-      <Link href="/">← Todas as entidades</Link>
-      <h1>{selected.name}</h1><p>Despesas publicadas pela entidade.</p>
+    <section className="intro public-intro">
+      <Link href="/" className="back-link">← Todas as entidades</Link>
+      <div className="entity-brand entity-heading">
+        {Boolean(selected.has_logo) && <Image src={"/logos/" + selected.id} alt="" width={72} height={72} unoptimized className="entity-logo" />}
+        <div><h1>{selected.name}</h1><p>Despesas publicadas pela entidade.</p></div>
+      </div>
     </section>
-    <section className="panel">
+    <div className="public-controls">
+    <section className="panel filter-panel">
       <h2>Filtros da consulta</h2>
       <form className="filter" key={JSON.stringify([selected.id, year, month, creditor])}>
         <input type="hidden" name="entidade" value={selected.id} />
         <label>Exercício<select name="exercicio" defaultValue={year ?? ""}><option value="">Todos</option>
-          {years.map(({ year }) => <option key={year}>{year}</option>)}</select></label>
+          {years.map(year => <option key={year}>{year}</option>)}</select></label>
         <label>Mês<select name="mes" defaultValue={month ?? ""}><option value="">Todos</option>
           {months.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}</select></label>
         <label>Credor<input type="search" name="credor" defaultValue={creditor} maxLength={160} placeholder="Nome do credor" /></label>
-        <button>Aplicar filtros</button>
-        <Link href={"/?entidade=" + selected.id + "&exercicio=&mes="}>Limpar</Link>
+        <div className="filter-actions">
+          <button>Aplicar filtros</button>
+          <Link href={"/?entidade=" + selected.id + "&exercicio=&mes="}>Limpar</Link>
+        </div>
       </form>
     </section>
-    <section className="panel">
-      <div className="results"><div><h2>Credores</h2><p>{groups.size} credor(es) · {rows.length} lançamento(s)</p></div>
-        <div><small>Total no período selecionado</small><strong>{money(rows.reduce((sum, row) => sum + row.cents, 0))}</strong></div>
+    <section className="panel municipal-transfer">
+      <div><h2>Valor Repassado pelo Município</h2>{year && <p>Exercício {year}</p>}</div>
+      {transfer ? <strong>{money(transfer.cents)}</strong>
+        : <p>{year ? "Valor não informado" : "Selecione um exercício"}</p>}
+      <div className="municipal-authorization">
+        <h3>Lei ou edital autorizativo</h3>
+        {authorization
+          ? <a href={authorization.url} target="_blank" rel="noopener noreferrer">Consultar lei ou edital</a>
+          : <p>{year ? "Link não informado" : "Selecione um exercício"}</p>}
+      </div>
+    </section>
+    </div>
+    <section className="panel creditor-panel">
+      <div className="results creditor-header"><div><h2>Credores</h2><p>{groups.size} credor(es) · {rows.length} lançamento(s)</p></div>
+        <div className="creditor-total"><small>Total no período selecionado</small><strong>{money(rows.reduce((sum, row) => sum + row.cents, 0))}</strong></div>
       </div>
       {!groups.size && <p className="empty">Nenhuma despesa publicada para estes filtros.</p>}
-      {Array.from(groups, ([name, entries]) => <details key={name}>
+      {Array.from(groups, ([name, entries]) => <details className="creditor-row" key={name}>
         <summary><span>{name}</span><strong>{money(entries.reduce((sum, row) => sum + row.cents, 0))}</strong></summary>
         <ul className="entries">{entries.map(row => <li key={row.id}>
           <div><strong>{row.description}</strong><small>{months[row.month - 1]}/{row.year} · Emissão em {formatDate(row.issued)}</small></div>
