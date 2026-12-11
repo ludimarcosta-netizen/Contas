@@ -10,7 +10,6 @@
 .public-intro .back-link { display: inline-flex; min-height: 36px; align-items: center; color: var(--pale); font-weight: 600; font-size: .875rem; }
 .public-intro .entity-heading { margin-top: .75rem; gap: clamp(.75rem, 2vw, 1.25rem); }
 .public-intro .entity-heading h1 { font-size: clamp(1.6rem, 3.25vw, 2.7rem); }
-.public-intro .entity-logo { padding: .35rem; }
 
 .directory-intro {
   display: grid;
@@ -19,17 +18,17 @@
   gap: 1.5rem 2rem;
   background: var(--pale);
   color: var(--deep);
-  border: 1px solid var(--green-line);
+  border: 1px solid var(--accent-line);
 }
 .directory-intro p { color: var(--muted); max-width: 34rem; }
 .directory-search { margin: 0; }
 .public-controls { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 1rem; }
 .filter-panel .filter { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.55fr); gap: .75rem; }
 .filter-actions { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1rem; }
-.municipal-transfer { align-content: start; align-items: baseline; gap: .85rem 1rem; background: var(--pale); border-color: var(--green-line); }
+.municipal-transfer { align-content: start; align-items: baseline; gap: .85rem 1rem; background: var(--pale); border-color: var(--accent-line); }
 .municipal-transfer h2 { font-size: 1.1rem; }
 .municipal-transfer > strong { flex-basis: 100%; line-height: 1.2; }
-.municipal-authorization { border-color: var(--green-line); }
+.municipal-authorization { border-color: var(--accent-line); }
 .municipal-authorization h3 { color: var(--deep); }
 .municipal-authorization a { font-weight: 600; }
 .creditor-panel { padding: 0; overflow: hidden; }
