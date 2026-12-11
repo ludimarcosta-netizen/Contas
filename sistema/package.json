@@ -1,0 +1,36 @@
+{
+  "name": "transparencia-entidades",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "playwright test",
+    "dev": "next dev --hostname 127.0.0.1 --port 3105",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1 --port 3105",
+    "lint": "eslint .",
+    "types": "next typegen && tsc --noEmit",
+    "conta": "node scripts/provision.mjs",
+    "admin": "node scripts/admin.mjs"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.3.1",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "private": true
+}

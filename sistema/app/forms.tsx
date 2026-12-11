@@ -1,0 +1,57 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import { createExpense, login } from "./actions";
+import { months } from "./format";
+import { NfeImport } from "./nfe-import";
+
+export function LoginForm() {
+  const [message, action, pending] = useActionState(login, "");
+  return <form action={action} className="stack">
+    <label>E-mail<input type="email" name="email" autoComplete="username" required maxLength={254} /></label>
+    <label>Senha<input type="password" name="password" autoComplete="current-password" required maxLength={128} /></label>
+    {message && <p role="alert" className="notice">{message}</p>}
+    <button disabled={pending}>{pending ? "Entrando…" : "Entrar"}</button>
+  </form>;
+}
+
+export function ExpenseForm({ creditors, year }: { creditors: string[]; year: number }) {
+  const [message, action, pending] = useActionState(createExpense, "");
+  const [fields, setFields] = useState({
+    creditor: "", invoice: "", issued: "", year: String(year), month: "", value: "", description: "",
+  });
+  function bind(name: keyof typeof fields) {
+    return {
+      name,
+      value: fields[name],
+      onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+        const value = event.target.value;
+        setFields(previous => ({ ...previous, [name]: value }));
+      },
+    };
+  }
+  return <form action={action} className="expense-form">
+    <NfeImport apply={({ creditor, invoice, issued }) =>
+      setFields(previous => ({ ...previous, creditor, invoice, issued }))} />
+    <fieldset className="form-section wide">
+      <legend>Dados da nota</legend>
+      <label className="wide">Credor<input {...bind("creditor")} list="credores" required minLength={2} maxLength={160} placeholder="Selecione ou informe um novo credor" />
+        <datalist id="credores">{creditors.map(name => <option key={name} value={name} />)}</datalist>
+      </label>
+      <label>Número da nota<input {...bind("invoice")} required maxLength={60} /></label>
+      <label>Data de emissão<input {...bind("issued")} type="date" required /></label>
+    </fieldset>
+    <fieldset className="form-section wide">
+      <legend>Dados da despesa</legend>
+      <label>Exercício<input {...bind("year")} type="number" min={1900} max={2100} required /></label>
+      <label>Mês de referência<select {...bind("month")} required><option value="" disabled>Selecione</option>
+        {months.map((month, i) => <option key={month} value={i + 1}>{month}</option>)}
+      </select></label>
+      <label className="wide">Valor custeado com recursos públicos (R$)<input {...bind("value")} inputMode="decimal" required maxLength={12} placeholder="0,00" /></label>
+      <label className="wide">Descrição da despesa<textarea {...bind("description")} rows={3} required minLength={3} maxLength={500} /></label>
+      <label className="wide">Nota fiscal (PDF, até 5 MB)<input type="file" name="pdf" accept="application/pdf,.pdf" required /></label>
+    </fieldset>
+    {message && <p role="alert" className="notice wide">{message}</p>}
+    <div className="wide"><button disabled={pending}>{pending ? "Salvando…" : "Salvar rascunho"}</button></div>
+  </form>;
+}
