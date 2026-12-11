@@ -12,7 +12,7 @@ const password = randomBytes(18).toString("base64url");
 db.exec("BEGIN IMMEDIATE");
 try {
   db.prepare("INSERT INTO entities(name) VALUES (?) ON CONFLICT(name) DO NOTHING").run(name);
-  db.prepare("INSERT INTO users(entity_id,email,password) SELECT id,?,? FROM entities WHERE name=?")
+  db.prepare("INSERT INTO users(entity_id,email,password,password_pending) SELECT id,?,?,1 FROM entities WHERE name=?")
     .run(email.toLowerCase(), hashPassword(password), name);
   db.exec("COMMIT");
 } catch {

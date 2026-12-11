@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { registerEntity, registerMember, renameEntity } from "../../lib/admin";
+import { changeMember, registerEntity, registerMember, renameEntity, resetMemberPassword } from "../../lib/admin";
 import { requireAdmin } from "../../lib/auth";
 import { saveMunicipalAuthorization, saveMunicipalTransfer } from "../../lib/transfers";
 
@@ -34,7 +34,7 @@ export async function updateEntity(id: number, _previous: EntityUpdate, form: Fo
   return { message: "Entidade atualizada.", error: false };
 }
 
-type MemberResult = { error?: string; password?: string };
+type MemberResult = { error?: string; password?: string; message?: string };
 
 const municipalTransferInput = z.object({
   year: z.coerce.number().int().min(1900).max(2100),
@@ -75,7 +75,7 @@ export async function updateMunicipalAuthorization(id: number, _previous: Entity
 }
 
 export async function createMember(_previous: MemberResult, form: FormData): Promise<MemberResult> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const input = z.object({ entity: z.coerce.number().int().positive(), name: displayName, email: z.email().max(254) }).safeParse({
     entity: form.get("entity"),
     name: form.get("name"),
@@ -84,8 +84,26 @@ export async function createMember(_previous: MemberResult, form: FormData): Pro
   if (!input.success) return { error: "Confira a entidade, o nome e o e-mail do responsável." };
 
   const { entity, name, email } = input.data;
-  const password = registerMember(entity, name, email);
+  const password = registerMember(entity, name, email, admin.id);
   if (!password) return { error: "O e-mail já está em uso ou a entidade não está disponível." };
   revalidatePath("/admin");
   return { password };
+}
+
+export async function updateMember(entity: number, id: number, _: MemberResult, form: FormData): Promise<MemberResult> {
+  const admin = await requireAdmin();
+  if (![entity, id].every(value => Number.isSafeInteger(value) && value > 0)) return { error: "Vínculo inválido." };
+  if (form.get("operation") === "reset") {
+    if (form.get("confirmReset") !== "on") return { error: "Confirme a redefinição da senha." };
+    const password = resetMemberPassword(entity, id, admin.id);
+    return password ? { password, message: "Senha redefinida." } : { error: "Responsável indisponível." };
+  }
+  const input = z.object({ name: displayName, email: z.email().max(254) }).safeParse({
+    name: form.get("name"),
+    email: String(form.get("email") ?? "").trim().toLowerCase(),
+  });
+  if (!input.success) return { error: "Confira o nome e o e-mail do responsável." };
+  const result = changeMember(entity, id, input.data.name, input.data.email, admin.id);
+  if (!result.error) revalidatePath("/admin");
+  return result;
 }

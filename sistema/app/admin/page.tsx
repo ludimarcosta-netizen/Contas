@@ -27,12 +27,8 @@ export default async function AdminPage() {
       <h2>Entidades e responsáveis</h2>
       {!organizations.length && <p className="empty">Nenhuma entidade cadastrada.</p>}
       {organizations.map(entity => {
-        const linked = members.filter(member => member.entity_id === entity.id);
-        return <EntityAccordion key={entity.id} id={entity.id} name={entity.name} memberCount={linked.length}>
-          {!linked.length && <p className="entry-body">Nenhum responsável vinculado.</p>}
-          <ul className="entries">{linked.map(member => <li key={member.id}>
-            <span>{member.name ?? member.email}</span>{member.name && <span>{member.email}</span>}
-          </li>)}</ul>
+        const linked = members.filter(member => member.entity_id === entity.id).map(({ id, name, email }) => ({ id, name, email }));
+        return <EntityAccordion key={entity.id} id={entity.id} name={entity.name} members={linked}>
           <MunicipalTransferForm id={entity.id} currentYear={currentYear} transfers={transfers.filter(row => row.entity_id === entity.id)} />
           <MunicipalAuthorizationForm id={entity.id} currentYear={currentYear} authorizations={authorizations.filter(row => row.entity_id === entity.id)} />
           <LogoForm id={entity.id} hasLogo={entity.hasLogo} />

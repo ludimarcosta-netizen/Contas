@@ -25,7 +25,7 @@ export async function readPdf(file: FormDataEntryValue | null) {
   return bytes;
 }
 
-function transaction<T>(write: () => T): T {
+export function transaction<T>(write: () => T): T {
   database().exec("BEGIN IMMEDIATE");
   try {
     const result = write();

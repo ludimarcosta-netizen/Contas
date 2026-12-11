@@ -5,6 +5,7 @@ services:
     restart: unless-stopped
     environment:
       COOKIE_SECURE: "true"
+      CONTAS_DEPLOY_WEBHOOK_TOKEN: ${CONTAS_DEPLOY_WEBHOOK_TOKEN:-}
     expose:
       - "3105"
     volumes:

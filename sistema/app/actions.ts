@@ -12,7 +12,7 @@ export async function login(_: string, form: FormData) {
   if (!role) {
     return "Acesso indisponível. Confira os dados ou aguarde alguns minutos.";
   }
-  redirect(role === "admin" ? "/admin" : "/painel");
+  redirect(role === "admin" ? "/admin" : role === "temporary" ? "/alterar-senha" : "/painel");
 }
 
 export async function logout() {

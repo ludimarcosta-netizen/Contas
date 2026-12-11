@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { hashPassword } from "../lib/password.mjs";
@@ -33,6 +33,12 @@ test("administrador cria entidade e vincula responsável com acesso restrito", a
   await member.getByLabel("E-mail").fill("vinculado@example.test");
   await member.getByLabel("Senha").fill(await credential.innerText());
   await member.getByRole("button", { name: "Entrar" }).click();
+  await expect(member).toHaveURL(/\/alterar-senha$/);
+  await member.goto("/painel");
+  await expect(member).toHaveURL(/\/alterar-senha$/);
+  const memberPassword = randomBytes(18).toString("base64url");
+  await changeTemporary(member, memberPassword);
+  await loginAs(member, "vinculado@example.test", memberPassword);
   await expect(member.getByRole("heading", { name: "Associação Teste Admin" })).toBeVisible();
 
   await member.goto("/admin");
@@ -51,49 +57,48 @@ test("administrador cria entidade e vincula responsável com acesso restrito", a
   const edit = entity.getByRole("button", { name: "Editar", exact: true });
   await expect(edit).not.toBeVisible();
   await entity.locator("summary").filter({ hasText: "Associação Teste Admin" }).click();
-  await expect(page.getByText("Responsável de Teste")).toBeVisible();
+  await expect(page.getByText("Responsável de Teste", { exact: true })).toBeVisible();
   await expect(edit).toBeVisible();
   await edit.click();
-  const name = entity.getByLabel("Nome da entidade");
+  const dialog = page.getByRole("dialog", { name: "Editar entidade" });
+  await expect(dialog).toBeVisible();
+  const name = dialog.getByLabel("Nome da entidade");
   await expect(name).toHaveValue("Associação Teste Admin");
   await name.fill("Nome já usado");
-  await entity.getByRole("button", { name: "Salvar alterações" }).click();
-  await expect(entity.getByRole("alert")).toContainText("esse nome já está em uso");
+  await dialog.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("esse nome já está em uso");
   await name.fill("Associação Atualizada");
-  await entity.getByRole("button", { name: "Salvar alterações" }).click();
+  await dialog.getByRole("button", { name: "Salvar alterações" }).click();
   await expect(page.getByText("Entidade atualizada.", { exact: true })).toBeVisible();
-  await expect(page.getByText("Responsável de Teste")).toBeVisible();
+  await expect(page.getByText("Responsável de Teste", { exact: true })).toBeVisible();
   await member.reload();
   await expect(member.getByRole("heading", { name: "Associação Atualizada" })).toBeVisible();
 
-  const renamed = page.locator("details").filter({
-    has: page.locator("summary").filter({ hasText: "Associação Atualizada" }),
-  });
-  await renamed.getByLabel("Exercício do repasse").fill("2025");
-  await renamed.getByLabel("Valor anual").fill("-1");
-  await renamed.getByRole("button", { name: "Salvar repasse" }).click();
-  await expect(renamed.getByRole("alert")).toContainText("um valor válido");
-  await renamed.getByLabel("Valor anual").fill("120.000,50");
-  await renamed.getByRole("button", { name: "Salvar repasse" }).click();
-  await expect(renamed.getByText("Valor repassado atualizado.")).toBeVisible();
-  await renamed.getByLabel("Exercício do ato").fill("2025");
-  await renamed.getByLabel("Link da lei ou do edital").fill("javascript:alert(1)");
-  await renamed.getByRole("button", { name: "Salvar link autorizativo" }).click();
-  await expect(renamed.getByRole("alert")).toContainText("endereço válido");
-  await renamed.getByLabel("Link da lei ou do edital").fill("https://example.test/lei");
-  await renamed.getByRole("button", { name: "Salvar link autorizativo" }).click();
-  await expect(renamed.getByText("Link autorizativo atualizado.")).toBeVisible();
+  await dialog.getByLabel("Exercício do repasse").fill("2025");
+  await dialog.getByLabel("Valor anual").fill("-1");
+  await dialog.getByRole("button", { name: "Salvar repasse" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("um valor válido");
+  await dialog.getByLabel("Valor anual").fill("120.000,50");
+  await dialog.getByRole("button", { name: "Salvar repasse" }).click();
+  await expect(dialog.getByText("Valor repassado atualizado.")).toBeVisible();
+  await dialog.getByLabel("Exercício do ato").fill("2025");
+  await dialog.getByLabel("Link da lei ou do edital").fill("javascript:alert(1)");
+  await dialog.getByRole("button", { name: "Salvar link autorizativo" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("endereço válido");
+  await dialog.getByLabel("Link da lei ou do edital").fill("https://example.test/lei");
+  await dialog.getByRole("button", { name: "Salvar link autorizativo" }).click();
+  await expect(dialog.getByText("Link autorizativo atualizado.")).toBeVisible();
 
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGMMtvrLwMDAxAAGABH4AY6mtO3aAAAAAElFTkSuQmCC", "base64");
-  const logoPicker = renamed.getByLabel("Arquivo da logo");
+  const logoPicker = dialog.getByLabel("Arquivo da logo");
   await logoPicker.setInputFiles({
     name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'),
   });
-  await renamed.getByRole("button", { name: "Salvar logo" }).click();
-  await expect(renamed.getByRole("alert")).toContainText("PNG, JPEG ou WebP");
+  await dialog.getByRole("button", { name: "Salvar logo" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("PNG, JPEG ou WebP");
   await logoPicker.setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: png });
-  await renamed.getByRole("button", { name: "Salvar logo" }).click();
-  await expect(renamed.getByText("Logo atualizada.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Salvar logo" }).click();
+  await expect(dialog.getByText("Logo atualizada.")).toBeVisible();
 
   const visitor = await browser.newPage();
   await visitor.goto("/");
@@ -116,4 +121,51 @@ test("administrador cria entidade e vincula responsável com acesso restrito", a
   await expect(member.getByText("Logo atualizada.")).toBeVisible();
   expect(await (await visitor.request.get(logoUrl)).body()).toEqual(replacement);
   await expect(member.getByRole("button", { name: "Salvar link autorizativo" })).toHaveCount(0);
+
+  await dialog.getByRole("button", { name: "Redefinir senha" }).click();
+  await dialog.getByRole("checkbox", { name: /Confirmo/ }).check();
+  await dialog.getByRole("button", { name: "Gerar senha temporária" }).click();
+  await expect(dialog.getByText("Senha redefinida.")).toBeVisible();
+  const temporary = await dialog.locator("code").innerText();
+  await member.goto("/painel");
+  await expect(member).toHaveURL(/\/entrar$/);
+  await loginAs(member, "vinculado@example.test", memberPassword);
+  await expect(member.getByText(/Acesso indisponível/)).toBeVisible();
+  await loginAs(member, "vinculado@example.test", temporary);
+  await expect(member).toHaveURL(/\/alterar-senha$/);
+  await changeTemporary(member, memberPassword);
+  await loginAs(member, "vinculado@example.test", temporary);
+  await expect(member.getByText(/Acesso indisponível/)).toBeVisible();
+  await loginAs(member, "vinculado@example.test", memberPassword);
+  await expect(member).toHaveURL(/\/painel$/);
+
+  await dialog.getByRole("button", { name: "Cancelar" }).click();
+  await dialog.getByLabel("Nome do responsável").fill("Novo responsável");
+  await dialog.getByLabel("E-mail do responsável").fill("substituto@example.test");
+  await dialog.getByRole("button", { name: "Salvar responsável" }).click();
+  await expect(dialog.getByText("Responsável substituído.")).toBeVisible();
+  const successorPassword = await dialog.locator("code").innerText();
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator("code")).toHaveCount(0);
+  await expect(page.getByText("substituto@example.test", { exact: true })).toBeVisible();
+  await member.goto("/painel");
+  await expect(member).toHaveURL(/\/entrar$/);
+  await loginAs(member, "vinculado@example.test", memberPassword);
+  await expect(member.getByText(/Acesso indisponível/)).toBeVisible();
+  await loginAs(member, "substituto@example.test", successorPassword);
+  await expect(member).toHaveURL(/\/alterar-senha$/);
 });
+
+async function loginAs(page: Page, email: string, password: string) {
+  await page.getByLabel("E-mail").fill(email);
+  await page.getByLabel("Senha", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Entrar" }).click();
+}
+
+async function changeTemporary(page: Page, password: string) {
+  await page.getByLabel("Nova senha", { exact: true }).fill(password);
+  await page.getByLabel("Confirmar nova senha").fill(password);
+  await page.getByRole("button", { name: "Alterar senha" }).click();
+  await expect(page).toHaveURL(/\/entrar\?senha=alterada$/);
+}

@@ -1,7 +1,7 @@
 "use client";
 
-import { useActionState, useId, useState, type ReactNode } from "react";
-import { createEntity, createMember, updateEntity, updateMunicipalAuthorization, updateMunicipalTransfer } from "./actions";
+import { useActionState, useId, useRef, useState, type ReactNode } from "react";
+import { createEntity, createMember, updateEntity, updateMember, updateMunicipalAuthorization, updateMunicipalTransfer } from "./actions";
 import type { MunicipalAuthorization, MunicipalTransfer } from "../../lib/transfers";
 
 export function MunicipalTransferForm({ id, transfers, currentYear }: {
@@ -60,37 +60,95 @@ export function EntityForm() {
   </form>;
 }
 
-export function EntityAccordion({ id, name, memberCount, children }: {
+type Member = { id: number; name: string | null; email: string };
+
+export function EntityAccordion({ id, name, members, children }: {
   id: number;
   name: string;
-  memberCount: number;
+  members: Member[];
   children: ReactNode;
 }) {
-  const [result, action, pending] = useActionState(updateEntity.bind(null, id), null);
-  const [editedName, setEditedName] = useState(name);
+  const dialog = useRef<HTMLDialogElement>(null);
   const [editing, setEditing] = useState(false);
-  const formId = useId();
+  const title = useId();
   return <details className="entity-accordion">
     <summary>
       <span>{name}</span>
-      <button type="button" className="secondary entity-edit" aria-expanded={editing} aria-controls={formId}
+      <button type="button" className="secondary entity-edit" aria-haspopup="dialog"
         onClick={event => {
           event.preventDefault();
-          if (!editing) setEditedName(name);
-          setEditing(!editing);
-        }}>{editing ? "Fechar edição" : "Editar"}</button>
-      <strong>{memberCount} responsável(is)</strong>
+          setEditing(true);
+          dialog.current?.showModal();
+        }}>Editar</button>
+      <strong>{members.length} responsável(is)</strong>
     </summary>
-    {editing && <form id={formId} action={action} className="stack entity-edit-form">
-      <label>Nome da entidade<input name="name" value={editedName} onChange={event => setEditedName(event.target.value)}
-        autoFocus required minLength={2} maxLength={160} /></label>
-      {result && <p className="notice" role={result.error ? "alert" : "status"}>{result.message}</p>}
-      <button disabled={pending}>{pending ? "Salvando…" : "Salvar alterações"}</button>
-    </form>}
-    {children}
+    {!members.length && <p className="entry-body">Nenhum responsável vinculado.</p>}
+    <ul className="entries">{members.map(member => <li key={member.id}>
+      <span>{member.name ?? member.email}</span>{member.name && <span>{member.email}</span>}
+    </li>)}</ul>
+    <dialog className="entity-dialog" ref={dialog} aria-labelledby={title} onClose={() => setEditing(false)}>
+      <header className="entity-dialog-header">
+        <h2 id={title}>Editar entidade</h2>
+        <button className="secondary" type="button" onClick={() => dialog.current?.close()}>Fechar</button>
+      </header>
+      {editing && <div className="entity-dialog-content">
+        <EntityDetailsForm id={id} name={name} />
+        <MemberEditor entity={id} members={members} />
+        {children}
+      </div>}
+    </dialog>
   </details>;
 }
 
+function EntityDetailsForm({ id, name }: { id: number; name: string }) {
+  const [result, action, pending] = useActionState(updateEntity.bind(null, id), null);
+  const [editedName, setEditedName] = useState(name);
+  return <form action={action} className="stack">
+    <label>Nome da entidade<input name="name" value={editedName} onChange={event => setEditedName(event.target.value)}
+      required minLength={2} maxLength={160} /></label>
+    {result && <p className="notice" role={result.error ? "alert" : "status"}>{result.message}</p>}
+    <div><button disabled={pending}>{pending ? "Salvando…" : "Salvar alterações"}</button></div>
+  </form>;
+}
+
+function MemberEditor({ entity, members }: { entity: number; members: Member[] }) {
+  const [selected, setSelected] = useState(members[0]?.id);
+  const [reset, setReset] = useState(false);
+  const member = members.find(item => item.id === selected);
+  const [result, action, pending] = useActionState((previous: Awaited<ReturnType<typeof updateMember>>, form: FormData) =>
+    updateMember(entity, Number(form.get("member")), previous, form), {});
+  return <section className="stack entity-member">
+    <h3>Responsáveis</h3>
+    {result.error && <p role="alert" className="notice">{result.error}</p>}
+    {result.message && <div role="status" className="notice">
+      <strong>{result.message}</strong>
+      {result.password && <><p>Entregue esta senha temporária por um canal privado. A senha é exibida uma vez e deve ser trocada no primeiro acesso.</p><code>{result.password}</code></>}
+    </div>}
+    {members.length ? <label>Responsável vinculado<select value={member?.id ?? ""} disabled={pending}
+      onChange={event => { setSelected(Number(event.target.value)); setReset(false); }}>
+      <option value="" disabled>Selecione um responsável</option>
+      {members.map(item => <option key={item.id} value={item.id}>{item.name ?? item.email} ({item.email})</option>)}
+    </select></label> : <p>Cadastre um responsável na Administração geral.</p>}
+    {member && <form key={member.id + ":" + member.name + ":" + reset} action={action} className="stack">
+      <input type="hidden" name="member" value={member.id} />
+      {reset ? <>
+        <label className="entity-confirm"><input type="checkbox" name="confirmReset" required /> Confirmo que as sessões atuais serão encerradas.</label>
+        <div className="entity-dialog-actions">
+          <button name="operation" value="reset" disabled={pending}>Gerar senha temporária</button>
+          <button type="button" className="secondary" onClick={() => setReset(false)} disabled={pending}>Cancelar</button>
+        </div>
+      </> : <>
+        <label>Nome do responsável<input name="name" defaultValue={member.name ?? ""} required minLength={2} maxLength={160} /></label>
+        <label>E-mail do responsável<input name="email" type="email" defaultValue={member.email} required maxLength={254} /></label>
+        <p>Trocar o e-mail substitui o responsável e encerra o acesso da conta anterior.</p>
+        <div className="entity-dialog-actions">
+          <button disabled={pending}>Salvar responsável</button>
+          <button type="button" className="secondary" onClick={() => setReset(true)} disabled={pending}>Redefinir senha</button>
+        </div>
+      </>}
+    </form>}
+  </section>;
+}
 export function MemberForm({ entities }: { entities: { id: number; name: string }[] }) {
   const [result, action, pending] = useActionState(createMember, {});
   if (!entities.length) return <p>Cadastre uma entidade para vincular o primeiro responsável.</p>;

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { transaction } from "./expenses";
 import { database } from "./database.mjs";
 import { hashPassword } from "./password.mjs";
 
@@ -12,17 +13,75 @@ export function renameEntity(id: number, name: string) {
     .run(name, id, name, id).changes > 0;
 }
 
-export function registerMember(entityId: number, name: string, email: string) {
-  const password = randomBytes(18).toString("base64url");
-  const result = database().prepare(`INSERT INTO users(entity_id,name,email,password)
-    SELECT id, ?, ?, ? FROM entities WHERE id = ?
+type Member = { id: number; name: string | null; email: string; entity_id: number };
+
+function insertMember(entityId: number, name: string, email: string, hash: string) {
+  return database().prepare(`INSERT INTO users(entity_id,name,email,password,password_pending)
+    SELECT id, ?, ?, ?, 1 FROM entities WHERE id = ?
       AND NOT EXISTS (SELECT 1 FROM administrators WHERE email = ?)
-    ON CONFLICT(email) DO NOTHING`).run(name, email, hashPassword(password), entityId, email);
-  return result.changes ? password : undefined;
+    ON CONFLICT(email) DO NOTHING RETURNING id`).get(name, email, hash, entityId, email) as { id: number } | undefined;
+}
+
+function recordAccess(admin: number, member: number, action: string, successor: number | null = null) {
+  database().prepare("INSERT INTO member_access_audit(admin_id,member_id,action,successor_id) VALUES (?,?,?,?)")
+    .run(admin, member, action, successor);
+}
+
+function revokeSessions(id: number) {
+  database().prepare("DELETE FROM sessions WHERE user_id = ?").run(id);
+}
+
+export function registerMember(entityId: number, name: string, email: string, admin: number) {
+  const password = randomBytes(18).toString("base64url");
+  const hash = hashPassword(password);
+  return transaction(() => {
+    const member = insertMember(entityId, name, email, hash);
+    if (!member) return;
+    recordAccess(admin, member.id, "create");
+    return password;
+  });
+}
+
+export function changeMember(entity: number, id: number, name: string, email: string, admin: number) {
+  return transaction(() => {
+    const db = database();
+    const member = db.prepare("SELECT email FROM users WHERE id = ? AND entity_id = ? AND active = 1")
+      .get(id, entity) as { email: string } | undefined;
+    if (!member) return { error: "O responsável não está mais vinculado à entidade." };
+    if (member.email === email) {
+      db.prepare("UPDATE users SET name = ? WHERE id = ?").run(name, id);
+      recordAccess(admin, id, "rename");
+      return { message: "Nome do responsável atualizado." };
+    }
+
+    const password = randomBytes(18).toString("base64url");
+    const hash = hashPassword(password);
+    const successor = insertMember(entity, name, email, hash) ??
+      db.prepare(`UPDATE users SET active = 1, name = ?, password = ?, password_pending = 1
+        WHERE email = ? AND entity_id = ? AND active = 0 RETURNING id`).get(name, hash, email, entity) as { id: number } | undefined;
+    if (!successor) return { error: "O e-mail já está em uso em outra conta." };
+
+    db.prepare("UPDATE users SET active = 0 WHERE id = ?").run(id);
+    revokeSessions(id);
+    recordAccess(admin, id, "replace", successor.id);
+    return { message: "Responsável substituído.", password };
+  });
+}
+
+export function resetMemberPassword(entity: number, id: number, admin: number) {
+  const password = randomBytes(18).toString("base64url");
+  const hash = hashPassword(password);
+  return transaction(() => {
+    const changed = database().prepare(`UPDATE users SET password = ?, password_pending = 1
+      WHERE id = ? AND entity_id = ? AND active = 1`).run(hash, id, entity).changes;
+    if (!changed) return;
+    revokeSessions(id);
+    recordAccess(admin, id, "reset");
+    return password;
+  });
 }
 
 export function listMembers() {
   return database().prepare(`SELECT u.id, u.name, u.email, u.entity_id FROM users u
-    JOIN entities e ON e.id = u.entity_id ORDER BY e.name, u.email`).all() as
-    { id: number; name: string | null; email: string; entity_id: number }[];
+    JOIN entities e ON e.id = u.entity_id WHERE u.active = 1 ORDER BY e.name, u.email`).all() as Member[];
 }
