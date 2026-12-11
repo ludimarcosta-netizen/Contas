@@ -7,6 +7,7 @@ import "@fontsource/inter/latin-700.css";
 import "./portal.css";
 import "./public-layout.css";
 import municipalBrand from "./brand/chapadao-do-ceu.webp";
+import ultimateBrand from "./brand/ultimate.webp";
 import { PdfViewer } from "./pdf-viewer";
 
 export const metadata: Metadata = {
@@ -25,6 +26,14 @@ export default function Layout({ children }: Readonly<{ children: React.ReactNod
       <Link href="/painel" className="secondary header-access">Acesso ao sistema <span aria-hidden="true">↗</span></Link>
     </nav></header>
     <main id="conteudo" className="shell"><PdfViewer>{children}</PdfViewer></main>
-    <footer className="site-footer"><div className="shell"><strong>Chapadão do Céu · GO</strong><span>Transparência das Entidades</span></div></footer>
+    <footer className="site-footer">
+      <div className="shell">
+        <div className="footer-identity"><strong>Chapadão do Céu · GO</strong><span>Transparência das Entidades</span></div>
+        <div className="footer-credit">
+          <span>Desenvolvido por</span>
+          <Image src={ultimateBrand} alt="Ultimate Soluções e Tecnologia Ltda." width={136} className="footer-creator-logo" />
+        </div>
+      </div>
+    </footer>
   </body></html>;
 }

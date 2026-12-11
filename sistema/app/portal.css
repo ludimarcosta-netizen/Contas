@@ -94,7 +94,9 @@ summary strong { float: right; margin-left: .6rem; font-variant-numeric: tabular
 .entry-body p { margin-bottom: .35rem; overflow-wrap: anywhere; }
 .check { display: flex; align-items: baseline; gap: .5rem; }
 .site-footer { margin-top: 1.5rem; padding-block: 1.5rem; border-top: 1px solid var(--accent-line); background: var(--surface); color: var(--muted); font-size: .85rem; }
-.site-footer .shell { display: flex; gap: .6rem 1.5rem; flex-wrap: wrap; justify-content: space-between; }
+.footer-identity { display: flex; gap: .6rem 1.5rem; flex-wrap: wrap; justify-content: space-between; }
+.footer-credit { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .5rem .85rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); font-size: .8rem; }
+.footer-creator-logo { width: 136px; height: auto; }
 .site-footer strong { color: var(--deep); }
 .skip { position: absolute; left: -10000px; }
 .skip:focus { left: 1rem; top: 1rem; z-index: 1; padding: .6rem; background: #fff; }
