@@ -12,6 +12,7 @@ test("fecha competência após comprovante privado e envia o ofício ao Tramita"
   const account = randomUUID();
   const calls: { path: string; signature: string; expected: string; account?: string }[] = [];
   let receivedFiles: string[] = [];
+  let prompt = "";
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
@@ -23,6 +24,7 @@ test("fecha competência após comprovante privado e envia o ofício ao Tramita"
     res.setHeader("Content-Type", "application/json");
     if (req.url?.endsWith("/conta")) return res.end(JSON.stringify({ account, name: "Entidade Teste Competência" }));
     if (req.url === "/api/chat") {
+      prompt = data.messages[0].content;
       return res.end(JSON.stringify({ message: { content: "Encaminhamos a prestação de contas, acompanhada dos documentos anexos." } }));
     }
     const files = unzipSync(Buffer.from(data.archive, "base64"));
@@ -87,6 +89,8 @@ test("fecha competência após comprovante privado e envia o ofício ao Tramita"
       await owner.reload();
       return await owner.getByText("Protocolo 00042/2026").count();
     }, { timeout: 22_000 }).toBe(1);
+    expect(prompt).toContain("documentos seguem anexos");
+    expect(prompt).not.toMatch(/Janeiro|2026/);
     expect(receivedFiles).toContain(`despesas/${expense}-comprovante-bancario.pdf`);
     expect(calls.filter(call => call.path.includes("/integracao/")).every(call => call.signature === `sha256=${call.expected}`)).toBe(true);
     expect(calls.find(call => call.path.endsWith("/prestacoes"))?.account).toBe(account);

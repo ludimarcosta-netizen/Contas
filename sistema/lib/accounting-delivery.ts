@@ -12,12 +12,12 @@ type Snapshot = {
 };
 type Job = { id: number; entity_id: number; event_id: string; payload: string; archive: Uint8Array | null };
 
-async function introduction(month: string) {
+async function introduction() {
   const response = await fetch(new URL("/api/chat", process.env.ACCOUNTING_OLLAMA_URL), {
     method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
     body: JSON.stringify({
       model: process.env.ACCOUNTING_OLLAMA_MODEL || "qwen3:8b", stream: false, think: false,
-      messages: [{ role: "user", content: `Redija em português um único parágrafo formal e curto para encaminhar à Prefeitura uma prestação de contas de convênio referente a ${month}. Mencione que os documentos seguem anexos. Não use saudações, títulos, números, nomes, valores, declarações de regularidade ou campos em branco.` }],
+      messages: [{ role: "user", content: "Redija em português um único parágrafo curto e formal para encaminhar uma prestação de contas de convênio à prefeitura. Informe que os documentos seguem anexos. Os dados do convênio serão preenchidos em outra seção. Responda apenas com o parágrafo, sem datas, números, nomes, valores, saudações, títulos, campos em branco ou declarações de regularidade." }],
       options: { temperature: 0.2, num_predict: 180 },
     }),
     signal: AbortSignal.timeout(60_000),
@@ -59,7 +59,7 @@ async function makeLetter(snapshot: Snapshot, month: string, closedAt: string) {
   paragraph("Ofício de encaminhamento", true);
   paragraph("À Prefeitura Municipal de Chapadão do Céu");
   paragraph("Assunto: Prestação de contas de convênio");
-  paragraph(await introduction(month));
+  paragraph(await introduction());
   paragraph(`Entidade: ${snapshot.entity}\nCompetência: ${month}\nEncerramento: ${closedAt.slice(0, 10).split("-").reverse().join("/")}\nObjeto: ${snapshot.object}`);
   if (snapshot.agreement) paragraph(`Termo de convênio: ${snapshot.agreement}`);
   if (snapshot.authorization) paragraph(`Ato autorizativo: ${snapshot.authorization}`);
