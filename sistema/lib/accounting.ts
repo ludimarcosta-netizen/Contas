@@ -55,13 +55,17 @@ export function openReport(user: Actor, year: number, month: number, object: str
     .run(month, object, agreement, randomUUID(), user.id, month, user.entity_id, year, month).changes;
 }
 
-export function saveReceipt(user: Actor, report: number, expense: number, pdf: Buffer) {
+export function saveReceipt(user: Actor, expense: number, pdf: Buffer, report?: number) {
   return database().prepare(`INSERT INTO accounting_receipts(expense_id,pdf,uploaded_by)
-    SELECT x.id, ?, ? FROM expenses x JOIN accounting_reports r
-      ON r.entity_id = x.entity_id AND r.year = x.year AND x.month BETWEEN r.month AND coalesce(r.end_month, r.month)
-    WHERE x.id = ? AND x.entity_id = ? AND r.id = ? AND r.closed_at IS NULL AND x.status <> 'withdrawn'
+    SELECT x.id, ?, ? FROM expenses x
+    WHERE x.id = ? AND x.entity_id = ? AND x.status <> 'withdrawn'
+      AND NOT EXISTS(SELECT 1 FROM accounting_years y WHERE y.entity_id=x.entity_id AND y.year=x.year AND y.closed_at IS NOT NULL)
+      AND NOT EXISTS(SELECT 1 FROM accounting_reports r WHERE r.entity_id=x.entity_id AND r.year=x.year
+        AND x.month BETWEEN r.month AND coalesce(r.end_month,r.month) AND r.closed_at IS NOT NULL)
+      AND (? IS NULL OR EXISTS(SELECT 1 FROM accounting_reports r WHERE r.id=? AND r.entity_id=x.entity_id AND r.year=x.year
+        AND x.month BETWEEN r.month AND coalesce(r.end_month,r.month) AND r.closed_at IS NULL))
     ON CONFLICT(expense_id) DO UPDATE SET pdf = excluded.pdf, uploaded_by = excluded.uploaded_by,
-      uploaded_at = CURRENT_TIMESTAMP`).run(pdf, user.id, expense, user.entity_id, report).changes;
+      uploaded_at = CURRENT_TIMESTAMP`).run(pdf, user.id, expense, user.entity_id, report ?? null, report ?? null).changes;
 }
 export function tramitaAccount(entity: number) {
   return (database().prepare("SELECT account_id FROM tramita_accounts WHERE entity_id = ?")

@@ -22,6 +22,7 @@ export default async function AccountingPage({ searchParams }: PageProps<"/paine
   const user = await requireAccount();
   const years = accountingYears(user.entity_id);
   const reports = accountingReports(user.entity_id);
+  const latest = reports[0];
   const options = years.filter(year => !year.closed_at && !reports.some(report => report.year === year.year && !report.closed_at))
     .flatMap(year => {
       const last = Math.max(0, ...reports.filter(report => report.year === year.year).map(report => report.end_month));
@@ -58,8 +59,8 @@ export default async function AccountingPage({ searchParams }: PageProps<"/paine
             {option.name} de {option.year}
           </option>)}
         </select></label>
-        <label>Objeto do convênio <input required minLength={3} maxLength={400} name="object" /></label>
-        <label>Número do termo de convênio <input maxLength={100} name="agreement" /></label>
+        <label>Objeto do convênio <input required minLength={3} maxLength={400} name="object" defaultValue={latest?.object ?? ""} /></label>
+        <label>Número do termo de convênio <input maxLength={100} name="agreement" defaultValue={latest?.agreement ?? ""} /></label>
         <button>Iniciar prestação</button>
       </form>
     </section>}

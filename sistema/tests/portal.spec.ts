@@ -136,3 +136,35 @@ test("abre no exercício publicado mais recente com todos os meses e permite lim
   await expect(page.getByLabel("Mês")).toHaveValue("");
   await expect(page.getByText("1 credor(es) · 3 lançamento(s)")).toBeVisible();
 });
+
+test("pagina o painel em dez lançamentos sem limpar o formulário", async ({ page }) => {
+  const db = new DatabaseSync(process.env.DATA_FILE!);
+  const password = randomBytes(18).toString("base64url");
+  const entity = db.prepare("INSERT INTO entities(name) VALUES (?)").run("Entidade Paginação").lastInsertRowid;
+  const creditor = db.prepare("INSERT INTO creditors(entity_id,name) VALUES (?,?)").run(entity, "Credor da Paginação").lastInsertRowid;
+  db.prepare("INSERT INTO users(entity_id,email,password) VALUES (?,?,?)").run(entity, "paginacao@example.test", hashPassword(password));
+  const insert = db.prepare(`INSERT INTO expenses(entity_id,creditor_id,year,month,invoice,issued,cents,description,pdf)
+    VALUES (?,?,2026,11,?,?,100,'Lançamento de teste',?)`);
+  for (let day = 11; day >= 1; day--) {
+    insert.run(entity, creditor, "P" + day, "2026-11-" + String(day).padStart(2, "0"), Buffer.from("%PDF-1.4\n%%EOF\n"));
+  }
+  db.close();
+
+  await page.goto("/entrar");
+  await page.getByLabel("E-mail").fill("paginacao@example.test");
+  await page.getByLabel("Senha").fill(password);
+  await page.getByRole("button", { name: "Entrar" }).click();
+  const pagination = page.getByRole("navigation", { name: "Paginação dos lançamentos" });
+  const rows = page.locator(".recent-item summary");
+  await expect(pagination).toContainText("1 de 2");
+  await expect(rows).toHaveCount(10);
+  await expect(rows.first()).toContainText("NF P11");
+  await page.getByLabel("Número da nota").fill("Em digitação");
+  await pagination.getByRole("link", { name: "Próxima página" }).click();
+  await expect(pagination).toContainText("2 de 2");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("NF P1");
+  await expect(page.getByLabel("Número da nota")).toHaveValue("Em digitação");
+  await pagination.getByRole("link", { name: "Página anterior" }).click();
+  await expect(pagination).toContainText("1 de 2");
+});

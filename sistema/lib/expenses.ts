@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { database } from "./database.mjs";
+import { insertExpenseAttachments, type ExpenseAttachment } from "./expense-attachments";
 
 const date = z.iso.date();
 export const expenseInput = z.object({
@@ -39,7 +40,7 @@ export function transaction<T>(write: () => T): T {
 
 type Actor = { id: number; entity_id: number };
 
-export function saveExpense(user: Actor, data: z.output<typeof expenseInput>, pdf: Buffer) {
+export function saveExpense(user: Actor, data: z.output<typeof expenseInput>, pdf: Buffer, receipt: Buffer | undefined, attachments: ExpenseAttachment[]) {
   return transaction(() => {
     const issueYear = Number(data.issued.slice(0, 4));
     const managed = database().prepare("SELECT 1 FROM accounting_years WHERE entity_id = ? AND year IN (?,?)")
@@ -54,6 +55,9 @@ export function saveExpense(user: Actor, data: z.output<typeof expenseInput>, pd
       VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(entity_id,creditor_id,invoice,issued) DO NOTHING`)
       .run(user.entity_id, creditor.id, data.year, month, data.invoice, data.issued, data.value, data.description, pdf);
     if (!expense.changes) return "duplicate";
+    if (receipt) database().prepare("INSERT INTO accounting_receipts(expense_id,pdf,uploaded_by) VALUES (?,?,?)")
+      .run(expense.lastInsertRowid, receipt, user.id);
+    insertExpenseAttachments(expense.lastInsertRowid, user.id, attachments);
     database().prepare("INSERT INTO audit(expense_id,user_id,action) VALUES (?,?,'draft')")
       .run(expense.lastInsertRowid, user.id);
     return "saved";
@@ -78,15 +82,29 @@ export type Expense = {
   issued: string; cents: number; description: string; document_type: "invoice" | "boleto" | "receipt" | "tariff"; status: "draft" | "published" | "withdrawn";
 };
 
-const expenseSelect = `SELECT x.id,c.name AS creditor,x.year,x.month,x.invoice,x.issued,x.cents,x.description,COALESCE(i.document_kind,x.document_type) AS document_type,x.status
-  FROM expenses x JOIN creditors c ON c.id = x.creditor_id LEFT JOIN administrative_imports i ON i.expense_id = x.id`;
+const expenseColumns = `x.id,c.name AS creditor,x.year,x.month,x.invoice,x.issued,x.cents,x.description,
+  COALESCE(i.document_kind,x.document_type) AS document_type,x.status`;
+const expenseFrom = `FROM expenses x JOIN creditors c ON c.id = x.creditor_id
+  LEFT JOIN administrative_imports i ON i.expense_id = x.id`;
 
-export function internalExpenses(entity: number) {
-  return database().prepare(expenseSelect + " WHERE x.entity_id = ? ORDER BY x.id DESC LIMIT 100").all(entity) as Expense[];
+export function internalExpenses(entity: number, requestedPage: number) {
+  const db = database();
+  const pageSize = 10;
+  const { total } = db.prepare("SELECT count(*) AS total FROM expenses WHERE entity_id = ?").get(entity) as { total: number };
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Number.isSafeInteger(requestedPage) ? Math.min(pages, Math.max(1, requestedPage)) : 1;
+  const expenses = db.prepare(`SELECT ${expenseColumns},
+    EXISTS(SELECT 1 FROM accounting_receipts r WHERE r.expense_id = x.id) AS has_receipt,
+    x.status <> 'withdrawn'
+      AND NOT EXISTS(SELECT 1 FROM accounting_years y WHERE y.entity_id=x.entity_id AND y.year=x.year AND y.closed_at IS NOT NULL)
+      AND NOT EXISTS(SELECT 1 FROM accounting_reports r WHERE r.entity_id=x.entity_id AND r.year=x.year
+        AND x.month BETWEEN r.month AND coalesce(r.end_month,r.month) AND r.closed_at IS NOT NULL) AS can_upload_receipt
+    ${expenseFrom} WHERE x.entity_id = ? ORDER BY x.year DESC,x.month DESC,x.issued DESC,x.id DESC LIMIT ? OFFSET ?`)
+    .all(entity, pageSize, (page - 1) * pageSize) as (Expense & { has_receipt: number; can_upload_receipt: number })[];
+  return { expenses, page, pages };
 }
-
 export function publicExpenses(entity: number, year: number | null, month: number | null, creditor: string) {
-  return database().prepare(expenseSelect + ` WHERE x.entity_id = ? AND x.status = 'published'
+  return database().prepare(`SELECT ${expenseColumns} ${expenseFrom} WHERE x.entity_id = ? AND x.status = 'published'
     AND (? IS NULL OR x.year = ?) AND (? IS NULL OR x.month = ?)
     ORDER BY c.name, x.year DESC, x.month DESC, x.issued DESC, x.id DESC`)
     .all(entity, year, year, month, month)

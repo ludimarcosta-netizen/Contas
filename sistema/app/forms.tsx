@@ -57,7 +57,18 @@ export function ExpenseForm({ creditors, year, managedYears }: { creditors: stri
       </select></label>}
       <label className="wide">Valor custeado com recursos públicos (R$)<input {...bind("value")} inputMode="decimal" required maxLength={12} placeholder="0,00" /></label>
       <label className="wide">Descrição da despesa<textarea {...bind("description")} rows={3} required minLength={3} maxLength={500} /></label>
-      <label className="wide">Nota fiscal (PDF, até 5 MB)<input type="file" name="pdf" accept="application/pdf,.pdf" required /></label>
+    </fieldset>
+    <fieldset className="form-section wide">
+      <legend>Documentos</legend>
+      <label className="wide">Nota fiscal (PDF, até 5 MB) *<input type="file" name="pdf" accept="application/pdf,.pdf" required /></label>
+      <label className="wide">Recibo ou comprovante bancário (PDF, até 5 MB)
+        <input type="file" name="receipt" accept="application/pdf,.pdf" />
+        <small>Obrigatório para encerrar a prestação. Você pode anexá-lo depois.</small>
+      </label>
+      <label className="wide">Anexos opcionais
+        <input type="file" name="attachments" multiple />
+        <small>Uso interno. Até 5 MB por arquivo e 20 MB por envio.</small>
+      </label>
     </fieldset>
     {message && <p role="alert" className="notice wide">{message}</p>}
     <div className="wide"><button disabled={pending}>{pending ? "Salvando…" : "Salvar rascunho"}</button></div>

@@ -199,3 +199,9 @@ body:has(.pdf-dialog[open]) { overflow: hidden; }
 .accounting-report summary { cursor: pointer; font-weight: 700; }
 .accounting-expenses { list-style: none; padding: 0; }
 .accounting-expenses li { border-top: 1px solid #e1e7ee; padding-block: 12px; overflow-wrap: anywhere; }
+
+.recent-list-header, .recent-pagination { display: flex; align-items: center; gap: .5rem; }
+.recent-list-header { justify-content: space-between; flex-wrap: wrap; }
+.recent-list-header h2 { margin: 0; }
+.recent-pagination { font-variant-numeric: tabular-nums; }
+.recent-pagination a { display: grid; width: 2.5rem; min-height: 2.5rem; padding: 0; place-items: center; font-size: 1.25rem; }

@@ -12,9 +12,9 @@ export function database() {
   const db = new DatabaseSync(path);
   try {
     db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON");
-    if (db.prepare("PRAGMA user_version").get().user_version < 12) {
+    if (db.prepare("PRAGMA user_version").get().user_version < 13) {
       db.exec("BEGIN IMMEDIATE");
-      for (const [version, migration] of [[1, "001.sql"], [2, "002.sql"], [3, "003.sql"], [4, "004.sql"], [5, "005.sql"], [6, "006.sql"], [7, "007.sql"], [9, "009.sql"], [10, "010.sql"], [11, "011.sql"], [12, "012.sql"]]) {
+      for (const [version, migration] of [[1, "001.sql"], [2, "002.sql"], [3, "003.sql"], [4, "004.sql"], [5, "005.sql"], [6, "006.sql"], [7, "007.sql"], [9, "009.sql"], [10, "010.sql"], [11, "011.sql"], [12, "012.sql"], [13, "013.sql"]]) {
         if (db.prepare("PRAGMA user_version").get().user_version < version) {
           db.exec(readFileSync(resolve("migrations", migration), "utf8"));
         }

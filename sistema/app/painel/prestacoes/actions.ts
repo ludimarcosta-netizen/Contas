@@ -39,7 +39,7 @@ export async function uploadReceipt(id: number, expense: number, form: FormData)
   const user = await requireAccount();
   const pdf = await readPdf(form.get("receipt"));
   if (!pdf || !idInput.safeParse(expense).success || !idInput.safeParse(id).success) return feedback("pdf", id);
-  feedback(saveReceipt(user, id, expense, pdf) ? "comprovante" : "estado", id);
+  feedback(saveReceipt(user, expense, pdf, id) ? "comprovante" : "estado", id);
 }
 
 export async function finishReport(id: number, form: FormData) {

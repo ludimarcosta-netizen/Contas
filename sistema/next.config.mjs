@@ -7,7 +7,7 @@ const config = {
       { pathname: "/logos/*" },
     ],
   },
-  experimental: { serverActions: { bodySizeLimit: "6mb" } },
+  experimental: { serverActions: { bodySizeLimit: "31mb" } },
   async redirects() {
     return [{
       source: "/:path*",

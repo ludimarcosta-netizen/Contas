@@ -50,7 +50,7 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     const historical = db.prepare(`INSERT INTO expenses(entity_id,creditor_id,year,month,invoice,issued,cents,description,pdf,status)
       VALUES (?,?,2026,10,'999','2026-10-20',9000,'Despesa já entregue',?,'published')`).run(entity, creditor, bytes).lastInsertRowid;
     db.prepare(`INSERT INTO accounting_reports(entity_id,year,month,object,agreement,event_id,opened_by,closed_at,delivered_externally)
-      VALUES (?,2026,10,'Projeto da entidade','',?,?,CURRENT_TIMESTAMP,1)`).run(entity, randomUUID(), actor);
+      VALUES (?,2026,10,'Projeto anterior','12/2026',?,?,CURRENT_TIMESTAMP,1)`).run(entity, randomUUID(), actor);
     async function login(target: typeof page, email: string) {
       await target.goto("/entrar");
       await target.getByLabel("E-mail").fill(email);
@@ -72,8 +72,14 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     expect(await history.getByRole("button", { name: "Encerrar e protocolar" }).count()).toBe(0);
     expect(await history.getByLabel("Comprovante bancário (PDF)").count()).toBe(0);
     await expect(owner.getByLabel("Competência inicial")).toHaveValue("2026-11");
-    await owner.getByLabel("Objeto do convênio").fill("Projeto da entidade");
+    await expect(owner.getByLabel("Objeto do convênio")).toHaveValue("Projeto anterior");
+    await expect(owner.getByLabel("Número do termo de convênio")).toHaveValue("12/2026");
+    await owner.getByLabel("Objeto do convênio").fill("Projeto atualizado");
+    await owner.getByLabel("Número do termo de convênio").fill("13/2026");
     await owner.getByRole("button", { name: "Iniciar prestação", exact: true }).click();
+    await expect(owner.getByText("Prestação aberta.", { exact: true })).toBeVisible();
+    expect(db.prepare("SELECT object,agreement FROM accounting_reports WHERE entity_id=? AND year=2026 AND month=11")
+      .get(entity)).toEqual({ object: "Projeto atualizado", agreement: "13/2026" });
     await owner.getByLabel("Ano", { exact: true }).fill("2027");
     await owner.getByRole("button", { name: "Abrir exercício" }).click();
     await expect(owner.getByText("2027 · Aberto")).toBeVisible();
@@ -86,18 +92,36 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     await owner.getByLabel("Valor custeado com recursos públicos").fill("80");
     await owner.getByLabel("Descrição da despesa").fill("Despesa de dezembro");
     await owner.getByLabel("Nota fiscal (PDF, até 5 MB)").setInputFiles({ name: "nf.pdf", mimeType: "application/pdf", buffer: bytes });
+    await owner.getByLabel("Anexos opcionais").setInputFiles([
+      { name: "interno.txt", mimeType: "text/plain", buffer: Buffer.from("uso interno") },
+      { name: "observacoes.txt", mimeType: "text/plain", buffer: Buffer.from("observações") },
+    ]);
     await owner.getByRole("button", { name: "Salvar rascunho" }).click();
     await expect(owner.getByText("Rascunho salvo.")).toBeVisible();
     const december = db.prepare("SELECT id,month FROM expenses WHERE entity_id=? AND invoice='124'").get(entity) as { id: number; month: number };
     expect(december.month).toBe(12);
+    expect(db.prepare("SELECT 1 FROM accounting_receipts WHERE expense_id=?").get(december.id)).toBeUndefined();
     db.prepare("UPDATE expenses SET status='published' WHERE id=?").run(december.id);
+    await owner.reload();
+    const launch = owner.locator(`#lancamento-${december.id}`);
+    await launch.locator("summary").click();
+    await launch.getByLabel("Recibo ou comprovante bancário").setInputFiles({ name: "recibo.pdf", mimeType: "application/pdf", buffer: bytes });
+    await launch.getByRole("button", { name: "Salvar recibo" }).click();
+    await expect(launch.getByRole("link", { name: "Baixar recibo ou comprovante bancário" })).toBeVisible();
+    await launch.getByLabel("Adicionar anexos").setInputFiles({ name: "interno-depois.txt", mimeType: "text/plain", buffer: Buffer.from("anexo posterior") });
+    await launch.getByRole("button", { name: "Salvar anexos" }).click();
+    await expect(launch.getByRole("link", { name: "observacoes.txt" })).toBeVisible();
+    const localAttachment = launch.getByRole("link", { name: "interno-depois.txt" });
+    await expect(localAttachment).toBeVisible();
+    const privateUrl = (await localAttachment.getAttribute("href"))!;
+    expect(await (await owner.request.get(privateUrl)).text()).toBe("anexo posterior");
     await owner.getByRole("link", { name: "Prestações de contas" }).click();
     await expect(owner.getByText("Novembro a dezembro de 2026 · Aberta", { exact: true })).toBeVisible();
     await owner.getByRole("checkbox", { name: /Conferi os documentos/ }).check();
     await owner.getByRole("button", { name: "Encerrar e protocolar" }).click();
     await expect(owner.getByRole("status")).toContainText("anexe o comprovante bancário");
 
-    for (const invoice of ["123", "124"]) {
+    for (const invoice of ["123"]) {
       const row = owner.locator(".accounting-expenses li").filter({ hasText: `Documento ${invoice}` });
       await row.getByLabel("Comprovante bancário (PDF)").setInputFiles({ name: "banco.pdf", mimeType: "application/pdf", buffer: bytes });
       await row.getByRole("button", { name: "Enviar comprovante" }).click();
@@ -107,6 +131,9 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     expect((await owner.request.get(url)).status()).toBe(200);    const guest = await browser.newPage();
     await guest.goto(`/?entidade=${entity}`);
     expect((await guest.request.get(url)).status()).toBe(404);
+    expect((await guest.request.get(privateUrl)).status()).toBe(404);
+    expect((await page.request.get(privateUrl)).status()).toBe(404);
+    expect(await guest.getByText("interno.txt", { exact: true }).count()).toBe(0);
     expect((await page.request.get(url)).status()).toBe(404);
     expect(await guest.getByRole("link", { name: "Baixar comprovante" }).count()).toBe(0);
 
@@ -123,6 +150,7 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     expect(receivedFiles).toContain(`despesas/${expense}-comprovante-bancario.pdf`);
     expect(receivedFiles).toContain(`despesas/${december.id}-comprovante-bancario.pdf`);
     expect(receivedFiles).not.toContain(`despesas/${historical}-documento.pdf`);
+    expect(receivedFiles.some(name => /interno|observacoes/.test(name))).toBe(false);
     expect(calls.find(call => call.path.endsWith("/prestacoes"))?.period).toBe("Novembro a dezembro de 2026");
     expect(calls.filter(call => call.path.includes("/integracao/")).every(call => call.signature === `sha256=${call.expected}`)).toBe(true);
     expect(calls.find(call => call.path.endsWith("/prestacoes"))?.account).toBe(account);
