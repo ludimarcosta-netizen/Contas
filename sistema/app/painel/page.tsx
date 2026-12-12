@@ -26,12 +26,13 @@ export default async function Dashboard({ searchParams }: PageProps<"/painel">) 
     <section className="workspace-intro results">
       <div><h1>{user.name}</h1><p>Gestão de despesas</p></div>
       <div className="workspace-actions">
+        <Link href="/painel/prestacoes">Prestações de contas</Link>
         <Link href={"/?entidade=" + user.entity_id}>Ver página pública</Link>
         <form action={logout}><button className="secondary">Sair</button></form>
       </div>
     </section>
     {message && <p role="status" className="notice">{message}</p>}
-    {query.erro && <p role="alert" className="notice">A ação não foi aplicada. Confira a revisão do PDF, a justificativa ou o estado atual.</p>}
+    {query.erro && <p role="alert" className="notice">{query.erro === "encerrado" ? "A prestação mensal ou o exercício já foi encerrado." : "A ação não foi aplicada. Confira a revisão do PDF, a justificativa ou o estado atual."}</p>}
     <details className="panel workspace-logo">
       <summary>Logo da entidade</summary>
       <LogoForm id={user.entity_id} hasLogo={hasEntityLogo(user.entity_id)} />

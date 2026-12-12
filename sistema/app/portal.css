@@ -190,3 +190,12 @@ body:has(.pdf-dialog[open]) { overflow: hidden; }
   .pdf-dialog { width: calc(100% - 1rem); height: calc(100dvh - 1rem); }
   .pdf-dialog-header { padding: .5rem .65rem; }
 }
+
+.accounting-workspace { display: grid; gap: 16px; }
+.accounting-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-block: 12px; }
+.accounting-fields label { min-width: 0; }
+.accounting-fields input[type="file"] { max-width: 100%; }
+.accounting-report { border-top: 1px solid #e1e7ee; padding-block: 14px; }
+.accounting-report summary { cursor: pointer; font-weight: 700; }
+.accounting-expenses { list-style: none; padding: 0; }
+.accounting-expenses li { border-top: 1px solid #e1e7ee; padding-block: 12px; overflow-wrap: anywhere; }

@@ -12,7 +12,12 @@ export default defineConfig({
   webServer: {
     command: "node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3106",
     url: "http://127.0.0.1:3106",
-    env: { COOKIE_SECURE: "false" },
+    env: {
+      COOKIE_SECURE: "false",
+      ACCOUNTING_TRAMITA_URL: "http://127.0.0.1:3107",
+      ACCOUNTING_TRAMITA_SECRET: "contas-test".repeat(4),
+      ACCOUNTING_OLLAMA_URL: "http://127.0.0.1:3107",
+    },
     timeout: 30000,
   },
 });
