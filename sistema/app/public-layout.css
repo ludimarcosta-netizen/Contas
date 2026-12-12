@@ -7,7 +7,7 @@
 }
 .public-intro h1 { color: inherit; }
 .public-intro p { color: var(--pale); }
-.public-intro .back-link { display: inline-flex; min-height: 36px; align-items: center; color: var(--pale); font-weight: 600; font-size: .875rem; }
+.public-intro .back-link { font-size: .875rem; }
 .public-intro .entity-heading { margin-top: .75rem; gap: clamp(.75rem, 2vw, 1.25rem); }
 .public-intro .entity-heading h1 { font-size: clamp(1.6rem, 3.25vw, 2.7rem); }
 

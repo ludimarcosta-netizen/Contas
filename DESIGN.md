@@ -19,6 +19,6 @@ A interface usa azul institucional, dourado nas ações e a marca de Chapadão d
 
 Inter em títulos e corpo. Títulos com peso 700, entrelinha compacta e espaçamento levemente reduzido. Valores em reais usam algarismos tabulares, alinhados à direita nas listagens.
 
-Cartões com raio de 16 px, campos com 8 px e ações em formato de pílula. Usar escala de 8, 12, 16, 24 e 32 px. O contorno de foco visível usa azul ou dourado, de acordo com o fundo. Usar texto escuro sobre botões dourados.
+Cartões com raio de 16 px, campos e botões retangulares com cantos de 8 px. Usar escala de 8, 12, 16, 24 e 32 px. O contorno de foco visível usa azul ou dourado, de acordo com o fundo. Usar texto escuro sobre botões dourados.
 
 A consulta abre com a entidade e os filtros em destaque, seguida do repasse, do ato autorizativo e da lista de credores. Em celular, os controles se empilham e o título e os valores permanecem legíveis. Os painéis de administração, lançamento e login seguem os mesmos componentes.

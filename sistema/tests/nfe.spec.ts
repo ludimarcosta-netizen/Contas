@@ -25,7 +25,7 @@ test("importa XML de NF-e, preserva o período e registra só o valor custeado",
   await page.getByLabel("Senha").fill(password);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("heading", { name: "Entidade Importação" })).toBeVisible();
-  await page.getByLabel("Exercício").fill("2025");
+  await page.getByRole("spinbutton", { name: "Exercício" }).fill("2025");
   await page.getByLabel("Mês de referência").selectOption("3");
   const creditor = page.getByRole("combobox", { name: "Credor", exact: true });
   const upload = page.locator('input[accept=".xml,application/xml,text/xml"]');
@@ -43,7 +43,7 @@ test("importa XML de NF-e, preserva o período e registra só o valor custeado",
   await expect(creditor).toHaveValue("Comércio de Teste LTDA");
   await expect(page.getByLabel("Número da nota")).toHaveValue("427");
   await expect(page.getByLabel("Data de emissão")).toHaveValue("2026-06-30");
-  await expect(page.getByLabel("Exercício")).toHaveValue("2025");
+  await expect(page.getByRole("spinbutton", { name: "Exercício" })).toHaveValue("2025");
   await expect(page.getByLabel("Mês de referência")).toHaveValue("3");
   await expect(page.getByLabel("Valor custeado")).toHaveValue("");
   const fitsViewport = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
@@ -57,8 +57,8 @@ test("importa XML de NF-e, preserva o período e registra só o valor custeado",
     name: "nota.pdf", mimeType: "application/pdf",
     buffer: Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n"),
   });
-  await page.getByRole("button", { name: "Salvar rascunho" }).click();
-  await expect(page.getByText("Rascunho salvo.")).toBeVisible();
+  await page.getByRole("button", { name: "Salvar e publicar" }).click();
+  await expect(page.getByText("Lançamento publicado.")).toBeVisible();
   const recent = page.locator("summary").filter({ hasText: "Comércio de Teste LTDA · NF 427" });
   await expect(recent).toContainText(/Março\/2025 · R\$\s*125,00/);
 });

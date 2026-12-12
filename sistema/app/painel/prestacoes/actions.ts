@@ -5,9 +5,14 @@ import { tramitaRequest } from "../../../lib/tramita";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireAccount, requireAdmin } from "../../../lib/auth";
-import { closeReport, closeYear, openReport, openYear, saveReceipt } from "../../../lib/accounting";
+import { accountingReports, closeReport, closeYear, letterDetails, openReport, openYear, reportExpenses, saveReceipt, tramitaAccount } from "../../../lib/accounting";
 import { database } from "../../../lib/database.mjs";
 import { readPdf } from "../../../lib/expenses";
+import { accountingCompany, suggestLetterText } from "../../../lib/accounting-delivery";
+import { entityLogoRevision } from "../../../lib/logos";
+import { letterContent, letterContentSchema } from "../../../lib/letter-content";
+import { entityStationery } from "../../../lib/stationery";
+import { accountingPeriod } from "../../format";
 
 const yearInput = z.coerce.number().int().min(1900).max(2100);
 const idInput = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -42,13 +47,37 @@ export async function uploadReceipt(id: number, expense: number, form: FormData)
   feedback(saveReceipt(user, expense, pdf, id) ? "comprovante" : "estado", id);
 }
 
+export async function reviewLetter(id: number) {
+  const user = await requireAccount();
+  if (!idInput.safeParse(id).success) return null;
+  const report = accountingReports(user.entity_id).find(report => report.id === id && !report.closed_at);
+  if (!report) return null;
+  const { year, month, end_month: endMonth, object, agreement } = report;
+  const account = tramitaAccount(user.entity_id);
+  const details = letterDetails(user, year, endMonth);
+  const total = reportExpenses(user.entity_id, year, month, endMonth)
+    .filter(expense => expense.status === "published").reduce((sum, expense) => sum + expense.cents, 0);
+  const revision = entityLogoRevision(user.entity_id);
+  const [company, text] = await Promise.all([
+    account ? accountingCompany(account).catch(() => null) : null,
+    suggestLetterText(),
+  ]);
+  const content = letterContent({
+    introduction: text, date: new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }),
+    period: accountingPeriod(year, month, endMonth), object, agreement, ...details, total,
+  });
+  return { company, content, stationery: entityStationery(user.entity_id), entity: user.name,
+    logo: revision ? `/logos/${user.entity_id}?v=${revision}` : null };
+}
+
 export async function finishReport(id: number, form: FormData) {
   const user = await requireAccount();
   if (!idInput.safeParse(id).success) return feedback("invalido");
-  if (form.get("confirm") !== "on") return feedback("invalido", id);
+  const content = letterContentSchema.safeParse(Object.fromEntries(form));
+  if (!content.success || form.get("confirm") !== "on") return feedback("invalido", id);
   if (!process.env.ACCOUNTING_OLLAMA_URL || !process.env.ACCOUNTING_TRAMITA_URL ||
       (process.env.ACCOUNTING_TRAMITA_SECRET?.length ?? 0) < 32) return feedback("integracao", id);
-  feedback(closeReport(user, id) ?? "encerrada", id);
+  feedback(closeReport(user, id, content.data) ?? "encerrada", id);
 }
 
 export async function retryReport(id: number) {

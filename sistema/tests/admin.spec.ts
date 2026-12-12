@@ -117,7 +117,7 @@ test("administrador cria entidade e vincula responsável com acesso restrito", a
   expect(logoResponse.headers()["content-type"]).toBe("image/png");
   expect(logoResponse.headers()["cache-control"]).toContain("immutable");
   expect(await logoResponse.body()).toEqual(png);
-  await member.locator("summary").filter({ hasText: "Logo da entidade" }).click();
+  await member.getByRole("button", { name: "Editar entidade" }).click();
   const replacement = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGPkVbVlYGBgYgADAAUuAHMRd4nqAAAAAElFTkSuQmCC", "base64");
   await member.getByLabel("Arquivo da logo").setInputFiles({ name: "nova.png", mimeType: "image/png", buffer: replacement });
   await member.getByRole("button", { name: "Salvar logo" }).click();

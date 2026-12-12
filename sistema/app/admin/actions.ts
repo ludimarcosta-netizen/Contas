@@ -76,15 +76,16 @@ export async function updateMunicipalAuthorization(id: number, _previous: Entity
 
 export async function createMember(_previous: MemberResult, form: FormData): Promise<MemberResult> {
   const admin = await requireAdmin();
-  const input = z.object({ entity: z.coerce.number().int().positive(), name: displayName, email: z.email().max(254) }).safeParse({
+  const input = z.object({ entity: z.coerce.number().int().positive(), name: displayName, position: z.string().trim().max(100), email: z.email().max(254) }).safeParse({
     entity: form.get("entity"),
     name: form.get("name"),
+    position: String(form.get("position") ?? ""),
     email: String(form.get("email") ?? "").trim().toLowerCase(),
   });
   if (!input.success) return { error: "Confira a entidade, o nome e o e-mail do responsável." };
 
-  const { entity, name, email } = input.data;
-  const password = registerMember(entity, name, email, admin.id);
+  const { entity, name, email, position } = input.data;
+  const password = registerMember(entity, name, email, admin.id, position || null);
   if (!password) return { error: "O e-mail já está em uso ou a entidade não está disponível." };
   revalidatePath("/admin");
   return { password };
@@ -98,12 +99,13 @@ export async function updateMember(entity: number, id: number, _: MemberResult, 
     const password = resetMemberPassword(entity, id, admin.id);
     return password ? { password, message: "Senha redefinida." } : { error: "Responsável indisponível." };
   }
-  const input = z.object({ name: displayName, email: z.email().max(254) }).safeParse({
+  const input = z.object({ name: displayName, position: z.string().trim().max(100), email: z.email().max(254) }).safeParse({
     name: form.get("name"),
+    position: String(form.get("position") ?? ""),
     email: String(form.get("email") ?? "").trim().toLowerCase(),
   });
-  if (!input.success) return { error: "Confira o nome e o e-mail do responsável." };
-  const result = changeMember(entity, id, input.data.name, input.data.email, admin.id);
+  if (!input.success) return { error: "Confira o nome, o e-mail e o cargo do responsável." };
+  const result = changeMember(entity, id, input.data.name, input.data.email, admin.id, input.data.position || null);
   if (!result.error) revalidatePath("/admin");
   return result;
 }

@@ -5,8 +5,9 @@ import { z } from "zod";
 import { requireAccount, signIn, signOut } from "../lib/auth";
 import { saveReceipt } from "../lib/accounting";
 import { database } from "../lib/database.mjs";
+import { panelUrl } from "../lib/expense-filters";
 import { insertExpenseAttachments, readExpenseAttachments } from "../lib/expense-attachments";
-import { changeStatus, expenseInput, readPdf, saveExpense, transaction } from "../lib/expenses";
+import { changeStatus, expenseInput, readPdf, replaceExpensePdf, saveExpense, transaction } from "../lib/expenses";
 
 export async function login(_: string, form: FormData) {
   const input = z.object({ email: z.email().max(254), password: z.string().min(1).max(128) })
@@ -43,41 +44,87 @@ export async function createExpense(_: string, form: FormData) {
     if (error instanceof Error && error.message === "ACCOUNTING_CLOSED") return "A prestação ou o exercício já foi encerrado.";
     throw error;
   }
-  redirect("/painel?feito=rascunho");
+  redirect("/painel?feito=lancamento");
 }
 
-export async function updateStatus(id: number, publish: boolean, page: number, form: FormData) {
+function expenseFeedback(view: string, result: "feito" | "erro", message: string, id?: number) {
+  const query = new URLSearchParams(view);
+  query.set(result, message);
+  if (id) query.set("lancamento", String(id));
+  redirect(panelUrl(query) + (id ? `#lancamento-${id}` : ""));
+}
+
+export async function updateStatus(id: number, publish: boolean, view: string, form: FormData) {
   const user = await requireAccount();
   const reason = String(form.get("reason") ?? "").trim();
-  if (publish ? form.get("reviewed") !== "on" : reason.length < 5 || reason.length > 500) {
-    redirect("/painel?erro=revisao&pagina=" + page);
+  if (publish ? form.get("reviewed") !== "on" : form.get("confirmRemoval") !== "on" || reason.length < 5 || reason.length > 500) {
+    expenseFeedback(view, "erro", "revisao");
   }
   try {
-    if (!changeStatus(user, id, publish, publish ? null : reason)) redirect("/painel?erro=estado&pagina=" + page);
+    if (!changeStatus(user, id, publish, publish ? null : reason)) expenseFeedback(view, "erro", "estado");
   } catch (error) {
-    if (error instanceof Error && error.message === "ACCOUNTING_CLOSED") redirect("/painel?erro=encerrado&pagina=" + page);
+    if (error instanceof Error && error.message === "ACCOUNTING_CLOSED") expenseFeedback(view, "erro", "encerrado");
     throw error;
   }
-  redirect("/painel?feito=" + (publish ? "publicado" : "retirado") + "&pagina=" + page);
+  expenseFeedback(view, "feito", publish ? "publicado" : "removido");
 }
 
-export async function addExpenseAttachments(id: number, page: number, form: FormData) {
+function editableTransaction(view: string, run: () => boolean) {
+  try {
+    return transaction(run);
+  } catch (error) {
+    if (error instanceof Error && error.message === "ACCOUNTING_CLOSED") return expenseFeedback(view, "erro", "encerrado");
+    throw error;
+  }
+}
+export async function addExpenseAttachments(id: number, view: string, form: FormData) {
   const user = await requireAccount();
-  if (!Number.isSafeInteger(id) || id < 1) redirect("/painel?erro=anexos");
+  if (!Number.isSafeInteger(id) || id < 1) return expenseFeedback(view, "erro", "anexos");
   const attachments = await readExpenseAttachments(form);
-  if (!attachments?.length) redirect("/painel?erro=anexos&pagina=" + page + "&lancamento=" + id + "#lancamento-" + id);
-  const saved = transaction(() => {
-    if (!database().prepare("SELECT 1 FROM expenses WHERE id = ? AND entity_id = ?").get(id, user.entity_id)) return false;
+  if (!attachments?.length) return expenseFeedback(view, "erro", "anexos", id);
+  const saved = editableTransaction(view, () => {
+    if (!database().prepare("SELECT 1 FROM expenses WHERE id = ? AND entity_id = ? AND status <> 'withdrawn'").get(id, user.entity_id)) return false;
     insertExpenseAttachments(id, user.id, attachments);
     return true;
   });
-  redirect("/painel?" + (saved ? "feito=anexos" : "erro=anexos") + "&pagina=" + page + "&lancamento=" + id + "#lancamento-" + id);
+  expenseFeedback(view, saved ? "feito" : "erro", "anexos", id);
 }
 
-export async function addExpenseReceipt(id: number, page: number, form: FormData) {
+export async function addExpenseReceipt(id: number, view: string, form: FormData) {
   const user = await requireAccount();
-  if (!Number.isSafeInteger(id) || id < 1) redirect("/painel?erro=recibo");
+  if (!Number.isSafeInteger(id) || id < 1) return expenseFeedback(view, "erro", "recibo");
   const receipt = await readPdf(form.get("receipt"));
   const saved = receipt && saveReceipt(user, id, receipt);
-  redirect("/painel?" + (saved ? "feito=recibo" : "erro=recibo") + "&pagina=" + page + "&lancamento=" + id + "#lancamento-" + id);
+  expenseFeedback(view, saved ? "feito" : "erro", "recibo", id);
+}
+export async function replaceExpenseDocument(id: number, view: string, form: FormData) {
+  const user = await requireAccount();
+  const pdf = await readPdf(form.get("pdf"));
+  if (!pdf || !Number.isSafeInteger(id) || id < 1) return expenseFeedback(view, "erro", "documento", id);
+  try {
+    if (!replaceExpensePdf(user, id, pdf)) return expenseFeedback(view, "erro", "estado", id);
+  } catch (error) {
+    if (error instanceof Error && error.message === "ACCOUNTING_CLOSED") return expenseFeedback(view, "erro", "encerrado", id);
+    throw error;
+  }
+  expenseFeedback(view, "feito", "documento", id);
+}
+
+export async function replaceExpenseAttachment(expense: number, attachment: number, view: string, form: FormData) {
+  const user = await requireAccount();
+  if (![expense, attachment].every(id => Number.isSafeInteger(id) && id > 0)) return expenseFeedback(view, "erro", "anexos");
+  const files = await readExpenseAttachments(form);
+  if (files?.length !== 1) return expenseFeedback(view, "erro", "anexos", expense);
+  const [file] = files;
+  const saved = editableTransaction(view, () => {
+    const db = database();
+    const updated = db.prepare(`UPDATE expense_attachments SET name = ?, content = ?, uploaded_by = ?
+      WHERE id = ? AND expense_id = ? AND EXISTS (
+        SELECT 1 FROM expenses WHERE id = ? AND entity_id = ? AND status <> 'withdrawn'
+      )`).run(file.name, file.content, user.id, attachment, expense, expense, user.entity_id).changes;
+    if (!updated) return false;
+    db.prepare("INSERT INTO audit(expense_id,user_id,action) VALUES (?,?,'attachment_replaced')").run(expense, user.id);
+    return true;
+  });
+  expenseFeedback(view, saved ? "feito" : "erro", "anexos", expense);
 }

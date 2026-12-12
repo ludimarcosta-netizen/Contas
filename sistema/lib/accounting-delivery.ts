@@ -1,76 +1,63 @@
 import { tramitaRequest } from "./tramita";
 import { zipSync } from "fflate";
-import { PDFDocument, StandardFonts } from "pdf-lib";
-import { accountingPeriod, money } from "../app/format";
+import { z } from "zod";
+import { buildAccountingPdf } from "./accounting-pdf";
+import { randomUUID } from "node:crypto";
+import { accountingPeriod } from "../app/format";
 import { database } from "./database.mjs";
+import { entityLogo } from "./logos";
 import type { ReportExpense } from "./accounting";
+import type { LetterContent } from "./letter-content";
+import type { Stationery } from "./stationery";
 
 type Snapshot = {
   account: string; entity: string; representative: string; year: number; month: number; endMonth?: number;
+  position?: string | null; accumulated?: number; letterText?: string;
+  content?: LetterContent; stationery?: Stationery | null;
   object: string; agreement: string; transfer: number | null; authorization: string | null;
   expenses: ReportExpense[];
 };
 type Job = { id: number; entity_id: number; event_id: string; payload: string; archive: Uint8Array | null };
 
-async function introduction() {
-  const response = await fetch(new URL("/api/chat", process.env.ACCOUNTING_OLLAMA_URL), {
-    method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
-    body: JSON.stringify({
-      model: process.env.ACCOUNTING_OLLAMA_MODEL || "qwen3:8b", stream: false, think: false,
-      messages: [{ role: "user", content: "Redija em português um único parágrafo curto e formal para encaminhar uma prestação de contas de convênio à prefeitura. Informe que os documentos seguem anexos. Os dados do convênio serão preenchidos em outra seção. Responda apenas com o parágrafo, sem datas, números, nomes, valores, saudações, títulos, campos em branco ou declarações de regularidade." }],
-      options: { temperature: 0.2, num_predict: 180 },
-    }),
-    signal: AbortSignal.timeout(60_000),
-  });
-  if (!response.ok) throw new Error("ollama");
-  const data = await response.json();
-  const text = typeof data.message?.content === "string" && data.message.content.trim();
-  if (!text || text.length > 1000 || /\d/.test(text)) throw new Error("ollama");
-  return text;
+const companySchema = z.object({
+  name: z.string().min(1), cnpj: z.string().regex(/^\d{14}$/),
+  endereco: z.string().nullish(), numero: z.string().nullish(), complemento: z.string().nullish(),
+  bairro: z.string().nullish(), cidade: z.string().nullish(), uf: z.string().nullish(),
+  cep: z.string().nullish(), email: z.string().nullish(), telefone: z.string().nullish(),
+});
+
+export async function accountingCompany(account: string) {
+  const response = await tramitaRequest("/conta", randomUUID(), { account });
+  if (!response.ok) throw new Error(`tramita-${response.status}`);
+  const profile = companySchema.safeParse(await response.json());
+  if (!profile.success) throw new Error("tramita-cadastro");
+  return profile.data;
 }
 
-async function makeLetter(snapshot: Snapshot, month: string, closedAt: string) {
-  const pdf = await PDFDocument.create();
-  pdf.setTitle("Ofício de encaminhamento da prestação de contas");
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  let page = pdf.addPage();
-  let y = 785;
-  function paragraph(text: string, title = false) {
-    const style = title ? bold : font;
-    const size = title ? 15 : 11;
-    // Helvetica uses WinAnsi. Keep the supported characters and replace unsupported glyphs.
-    const safe = [...text].map(char => {
-      try { style.encodeText(char); return char; } catch { return "?"; }
-    }).join("");
-    const chars = [...safe];
-    let line = "";
-    for (const char of [...chars, "\n"]) {
-      if (char === "\n" || style.widthOfTextAtSize(line + char, size) > 485) {
-        if (y < 55) { page = pdf.addPage(); y = 785; }
-        page.drawText(line.trim(), { x: 52, y, size, font: style });
-        y -= 16;
-        line = "";
-      }
-      if (char !== "\n") line += char;
-    }
-    y -= 8;
+export const defaultLetterText = "Encaminho a prestação de contas do convênio em referência para análise. A relação de despesas e os documentos comprobatórios seguem anexos.";
+
+export async function suggestLetterText() {
+  const fallback = defaultLetterText;
+  try {
+    const response = await fetch(new URL("/api/chat", process.env.ACCOUNTING_OLLAMA_URL), {
+      method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
+      body: JSON.stringify({
+        model: process.env.ACCOUNTING_OLLAMA_MODEL || "qwen3:8b", stream: false, think: false,
+        messages: [{ role: "user", content: "Redija o corpo de um ofício em português formal em dois parágrafos breves. No primeiro, encaminhe a prestação de contas do convênio para análise pela Prefeitura. No segundo, informe que a relação de despesas e os documentos seguem anexos. Responda somente com o corpo do ofício, sem títulos, saudação, assinatura ou dados inventados." }],
+        options: { temperature: 0.1, num_predict: 200 },
+      }),
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!response.ok) return fallback;
+    const data = await response.json();
+    const text = typeof data.message?.content === "string" ? data.message.content.trim() : "";
+    return text.length <= 650 && /presta[çc][ãa]o de contas/i.test(text) && /anex/i.test(text)
+      && !/[\d\[\]<>*]/.test(text) && !/solicitad|preench|outra se[çc][ãa]o|regularidade|aprovad|certific|declaro|perfeitamente/i.test(text)
+      ? text : fallback;
+  } catch {
+    return fallback;
   }
-  paragraph("Ofício de encaminhamento", true);
-  paragraph("À Prefeitura Municipal de Chapadão do Céu");
-  paragraph("Assunto: Prestação de contas de convênio");
-  paragraph(await introduction());
-  paragraph(`Entidade: ${snapshot.entity}\nCompetência: ${month}\nEncerramento: ${closedAt.slice(0, 10).split("-").reverse().join("/")}\nObjeto: ${snapshot.object}`);
-  if (snapshot.agreement) paragraph(`Termo de convênio: ${snapshot.agreement}`);
-  if (snapshot.authorization) paragraph(`Ato autorizativo: ${snapshot.authorization}`);
-  if (snapshot.transfer !== null) paragraph(`Valor repassado no exercício: ${money(snapshot.transfer)}`);
-  paragraph(`Despesas da competência: ${money(snapshot.expenses.reduce((sum, item) => sum + item.cents, 0))}`);
-  paragraph(`Responsável pelo envio: ${snapshot.representative}`);
-  paragraph("Relação de despesas", true);
-  for (const item of snapshot.expenses) paragraph(`${item.id} | ${item.creditor} | Documento ${item.invoice} | ${money(item.cents)}`);
-  return pdf.save();
 }
-
 async function deliver(job: Job) {
   const db = database();
   const snapshot: Snapshot = JSON.parse(job.payload);
@@ -78,17 +65,37 @@ async function deliver(job: Job) {
   const month = accountingPeriod(snapshot.year, snapshot.month, endMonth);
   let archive = job.archive;
   if (!archive) {
-    const row = db.prepare("SELECT closed_at, supporting_pdf FROM accounting_reports WHERE id = ?").get(job.id) as { closed_at: string; supporting_pdf: Uint8Array | null };
-    const letter = await makeLetter(snapshot, month, row.closed_at);
-    const files: Record<string, Uint8Array> = { "oficio-e-relacao-de-despesas.pdf": letter };
-    if (row.supporting_pdf) files["documentacao-complementar.pdf"] = row.supporting_pdf;
-    const rows = db.prepare(`SELECT x.id, x.pdf, p.pdf AS receipt FROM expenses x
+    const company = await accountingCompany(snapshot.account);
+    const row = db.prepare("SELECT closed_at, supporting_pdf FROM accounting_reports WHERE id = ?").get(job.id) as
+      { closed_at: string; supporting_pdf: Uint8Array | null };
+    const rows = db.prepare(`SELECT x.id, x.issued, x.pdf, p.pdf AS receipt FROM expenses x
       JOIN accounting_receipts p ON p.expense_id = x.id WHERE x.entity_id = ? AND x.year = ?
       AND x.month BETWEEN ? AND ? AND x.status = 'published' ORDER BY x.id`).all(job.entity_id, snapshot.year, snapshot.month, endMonth) as
-      { id: number; pdf: Uint8Array; receipt: Uint8Array }[];
+      { id: number; issued: string; pdf: Uint8Array; receipt: Uint8Array }[];
+    const issuedById = new Map(rows.map(item => [item.id, item.issued]));
+    const letter = await buildAccountingPdf({
+      company, logo: entityLogo(job.entity_id)?.content,
+      representative: snapshot.representative, position: snapshot.position, accumulated: snapshot.accumulated, period: month, date: row.closed_at.slice(0, 10),
+      object: snapshot.object, agreement: snapshot.agreement, authorization: snapshot.authorization,
+      transfer: snapshot.transfer, introduction: snapshot.content?.introduction ?? snapshot.letterText ?? await suggestLetterText(),
+      content: snapshot.content, stationery: snapshot.stationery,
+      expenses: snapshot.expenses.map(item => {
+        const issued = issuedById.get(item.id);
+        if (!issued) throw new Error("documentos");
+        return { ...item, issued };
+      }),
+    });
+    const files: Record<string, Uint8Array> = { "oficio-e-relacao-de-despesas.pdf": letter };
+    if (row.supporting_pdf) files["documentacao-complementar.pdf"] = row.supporting_pdf;
     for (const item of rows) {
       files[`despesas/${item.id}-documento.pdf`] = item.pdf;
       files[`despesas/${item.id}-comprovante-bancario.pdf`] = item.receipt;
+    }
+    const attachments = db.prepare(`SELECT id, expense_id, name, content FROM expense_attachments
+      WHERE expense_id IN (SELECT value FROM json_each(?)) ORDER BY expense_id,id`).all(JSON.stringify(rows.map(item => item.id))) as
+      { id: number; expense_id: number; name: string; content: Uint8Array }[];
+    for (const file of attachments) {
+      files[`despesas/${file.expense_id}/anexos/${file.id}-${file.name.replace(/[\\/]/g, "_")}`] = file.content;
     }
     archive = zipSync(files, { level: 0 });
     db.prepare("UPDATE accounting_reports SET letter = ?, archive = ? WHERE id = ?").run(letter, archive, job.id);
@@ -119,7 +126,7 @@ export async function processAccountingDelivery() {
     try {
       await deliver(job);
     } catch (error) {
-      const stage = error instanceof Error && /^(ollama|tramita-\d{3}|tramita-response)$/.test(error.message)
+      const stage = error instanceof Error && /^(documentos|tramita-\d{3}|tramita-response|tramita-cadastro)$/.test(error.message)
         ? error.message : "indisponível";
       db.prepare("UPDATE accounting_reports SET error = ? WHERE id = ?").run(stage, job.id);
     }

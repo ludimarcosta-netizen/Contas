@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { database } from "./database.mjs";
 import { transaction } from "./expenses";
+import type { LetterContent } from "./letter-content";
+import { entityStationery } from "./stationery";
 
 type Actor = { id: number; entity_id: number };
 export type Report = {
@@ -72,7 +74,22 @@ export function tramitaAccount(entity: number) {
     .get(entity) as { account_id: string } | undefined)?.account_id;
 }
 
-export function closeReport(user: Actor, id: number) {
+export function letterDetails(user: Actor, year: number, endMonth: number) {
+  const db = database();
+  const member = db.prepare("SELECT name, email, position FROM users WHERE id = ?").get(user.id) as
+    { name: string | null; email: string; position: string | null };
+  const accumulated = db.prepare(`SELECT coalesce(sum(cents), 0) AS cents FROM expenses
+    WHERE entity_id = ? AND year = ? AND month <= ? AND status = 'published'`)
+    .get(user.entity_id, year, endMonth) as { cents: number };
+  const transfer = db.prepare("SELECT cents FROM municipal_transfers WHERE entity_id = ? AND year = ?")
+    .get(user.entity_id, year) as { cents: number } | undefined;
+  const authorization = db.prepare("SELECT url FROM municipal_authorizations WHERE entity_id = ? AND year = ?")
+    .get(user.entity_id, year) as { url: string } | undefined;
+  return { representative: member.name ?? member.email, position: member.position, accumulated: accumulated.cents,
+    transfer: transfer?.cents ?? null, authorization: authorization?.url ?? null };
+}
+
+export function closeReport(user: Actor, id: number, content: LetterContent) {
   return transaction(() => {
     const db = database();
     const report = accountingReports(user.entity_id).find(row => row.id === id && !row.closed_at);
@@ -80,23 +97,26 @@ export function closeReport(user: Actor, id: number) {
     const account = tramitaAccount(user.entity_id);
     if (!account) return "vinculo";
     const expenses = reportExpenses(user.entity_id, report.year, report.month, report.end_month);
-    if (!expenses.length || expenses.some(row => row.status !== "published" || !row.has_receipt)) return "documentos";
+    if (!expenses.length) return "semLancamentos";
+    const drafts = expenses.some(row => row.status === "draft");
+    const receiptsMissing = expenses.some(row => !row.has_receipt);
+    if (drafts && receiptsMissing) return "documentos";
+    if (drafts) return "rascunhosPendentes";
+    if (receiptsMissing) return "recibosPendentes";
     const entity = db.prepare("SELECT name FROM entities WHERE id = ?").get(user.entity_id) as { name: string };
-    const member = db.prepare("SELECT name, email FROM users WHERE id = ?").get(user.id) as { name: string | null; email: string };
-    const transfer = db.prepare("SELECT cents FROM municipal_transfers WHERE entity_id = ? AND year = ?")
-      .get(user.entity_id, report.year) as { cents: number } | undefined;
-    const authorization = db.prepare("SELECT url FROM municipal_authorizations WHERE entity_id = ? AND year = ?")
-      .get(user.entity_id, report.year) as { url: string } | undefined;
-    const size = db.prepare(`SELECT sum(length(x.pdf) + length(p.pdf)) AS bytes FROM expenses x
+    const size = db.prepare(`SELECT sum(length(x.pdf) + length(p.pdf) + coalesce((
+        SELECT sum(length(a.content)) FROM expense_attachments a WHERE a.expense_id=x.id
+      ), 0)) AS bytes FROM expenses x
       JOIN accounting_receipts p ON p.expense_id = x.id
       WHERE x.entity_id = ? AND x.year = ? AND x.month BETWEEN ? AND ? AND x.status = 'published'`)
       .get(user.entity_id, report.year, report.month, report.end_month) as { bytes: number };
     const supporting = db.prepare("SELECT coalesce(length(supporting_pdf),0) AS bytes FROM accounting_reports WHERE id = ?").get(id) as { bytes: number };
     if (size.bytes + supporting.bytes > 18 * 1024 * 1024) return "tamanho";
     const payload = JSON.stringify({
-      account, entity: entity.name, representative: member.name ?? member.email,
+      account, entity: entity.name, ...letterDetails(user, report.year, report.end_month), content,
+      stationery: entityStationery(user.entity_id),
       year: report.year, month: report.month, endMonth: report.end_month, object: report.object, agreement: report.agreement,
-      transfer: transfer?.cents ?? null, authorization: authorization?.url ?? null, expenses,
+      expenses,
     });
     db.prepare(`UPDATE accounting_reports SET closed_by = ?, closed_at = CURRENT_TIMESTAMP,
       tramita_account = ?, payload = ? WHERE id = ?`).run(user.id, account, payload, id);

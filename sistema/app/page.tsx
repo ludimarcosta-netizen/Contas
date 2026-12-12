@@ -52,7 +52,7 @@ export default async function Portal({ searchParams }: PageProps<"/">) {
 
   return <>
     <section className="intro public-intro">
-      <Link href="/" className="back-link">← Todas as entidades</Link>
+      <Link href="/" className="back-link secondary">← Todas as entidades</Link>
       <div className="entity-brand entity-heading">
         {selected.logo_revision && <Image src={`/logos/${selected.id}?v=${selected.logo_revision}`} alt="" width={72} height={72} loading="eager" className="entity-logo" />}
         <div><h1>{selected.name}</h1><p>Despesas publicadas pela entidade.</p></div>

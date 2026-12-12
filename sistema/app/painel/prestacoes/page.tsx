@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { accountingReports, accountingYears, reportExpenses } from "../../../lib/accounting";
+import { expenseQuery, panelUrl } from "../../../lib/expense-filters";
 import { requireAccount } from "../../../lib/auth";
 import { accountingPeriod, money, months } from "../../format";
+import { LetterEditor } from "./letter-editor";
 import { finishReport, manageYear, retryReport, startReport, uploadReceipt, uploadSupporting } from "./actions";
 
 const notices: Record<string, string> = {
@@ -12,8 +14,11 @@ const notices: Record<string, string> = {
   pdf: "Envie um comprovante em PDF de até 5 MB.", comprovante: "Comprovante salvo na área restrita.",
   complemento: "Documentação complementar salva na área restrita.",
   vinculo: "A administração precisa vincular a conta da entidade no Tramita.",
-  documentos: "Publique os lançamentos do período e anexe o comprovante bancário de cada despesa.",
-  tamanho: "O conjunto de documentos excede 18 MB. Reduza o tamanho dos PDFs antes do envio.",
+  documentos: "Há rascunhos para publicar e despesas sem comprovante bancário. Confira as pendências na prestação.",
+  rascunhosPendentes: "Os comprovantes já estão anexados. Publique os lançamentos em rascunho para poder encerrar.",
+  recibosPendentes: "Os lançamentos estão publicados. Anexe os comprovantes bancários que faltam.",
+  semLancamentos: "Cadastre pelo menos uma despesa para encerrar a prestação.",
+  tamanho: "O conjunto de documentos excede 18 MB. Reduza o tamanho dos arquivos antes do envio.",
   integracao: "A integração com o servidor de IA e o Tramita precisa ser configurada.",
   encerrada: "Prestação encerrada e encaminhada para geração do ofício e protocolo.", fila: "Fila de envio consultada.",
 };
@@ -34,7 +39,9 @@ export default async function AccountingPage({ searchParams }: PageProps<"/paine
   return <div className="accounting-workspace">
     <section className="workspace-intro results">
       <div><h1>Prestações de contas</h1><p>{user.name}</p></div>
-      <Link href="/painel">Voltar aos lançamentos</Link>
+      <nav className="workspace-actions" aria-label="Ações da prestação">
+        <Link className="secondary" href="/painel">Voltar aos lançamentos</Link>
+      </nav>
     </section>
     {message && <p role="status" className="notice">{message}</p>}
     <section className="panel">
@@ -69,6 +76,8 @@ export default async function AccountingPage({ searchParams }: PageProps<"/paine
       {!reports.length && <p className="empty">Nenhuma prestação iniciada.</p>}
       {reports.map(report => {
         const expenses = reportExpenses(user.entity_id, report.year, report.month, report.end_month);
+        const drafts = expenses.filter(expense => expense.status === "draft").length;
+        const missingReceipts = expenses.filter(expense => !expense.has_receipt).length;
         return <details key={report.id} id={`prestacao-${report.id}`} className="accounting-report" open={!report.closed_at}>
           <summary>{accountingPeriod(report.year, report.month, report.end_month)} · {
             report.delivered_externally ? (expenses.length ? "Fechada e entregue à Prefeitura" : "Sem lançamentos importados")
@@ -76,25 +85,39 @@ export default async function AccountingPage({ searchParams }: PageProps<"/paine
           }</summary>
           <p>{report.object} · {money(expenses.reduce((sum, item) => sum + item.cents, 0))}</p>
           {!expenses.length && !report.closed_at && <p>Cadastre as despesas do período em Lançamentos.</p>}
-          <ul className="accounting-expenses">{expenses.map(expense => <li key={expense.id}>
+          {!report.closed_at && expenses.length > 0 && <p className="notice">
+            {drafts === 0 ? "Publicação em dia" : drafts === 1 ? "1 rascunho para publicar" : `${drafts} rascunhos para publicar`}
+            {" · "}
+            {missingReceipts === 0 ? "Todos os comprovantes anexados" : missingReceipts === 1 ? "1 comprovante pendente" : `${missingReceipts} comprovantes pendentes`}
+          </p>}
+          <ul className="accounting-expenses">{expenses.map(expense => {
+            const reviewQuery = expenseQuery({ search: expense.invoice, year: report.year, month: expense.month, status: "draft" });
+            reviewQuery.set("lancamento", String(expense.id));
+            return <li key={expense.id}>
             <div><strong>{expense.creditor}</strong><br />Documento {expense.invoice} · {months[expense.month - 1]} · {money(expense.cents)}{expense.status === "draft" && " · Rascunho"}</div>
+            {!report.closed_at && expense.status === "draft" && <p>
+              <Link href={panelUrl(reviewQuery) + `#lancamento-${expense.id}`}>Revisar e publicar lançamento</Link>
+            </p>}
             {Boolean(expense.has_receipt) && <a href={`/painel/prestacoes/arquivos/${expense.id}?tipo=comprovante`}>Baixar comprovante</a>}
             {!report.closed_at && <form className="accounting-fields" action={uploadReceipt.bind(null, report.id, expense.id)}>
               <label>Comprovante bancário (PDF) <input type="file" name="receipt" accept="application/pdf,.pdf" required /></label>
               <button className="secondary">{expense.has_receipt ? "Substituir" : "Enviar comprovante"}</button>
             </form>}
-          </li>)}</ul>
+            </li>;
+          })}</ul>
           {Boolean(report.has_support) && <p><a href={`/painel/prestacoes/arquivos/${report.id}?tipo=complemento`}>Baixar documentação complementar</a></p>}
           {!report.closed_at && <form className="accounting-fields" action={uploadSupporting.bind(null, report.id)}>
             <label>Documentação complementar do convênio (PDF) <input type="file" name="supporting" accept="application/pdf,.pdf" required /></label>
             <button className="secondary">{report.has_support ? "Substituir complemento" : "Enviar complemento"}</button>
           </form>}
           {!report.closed_at && <form action={finishReport.bind(null, report.id)}>
-            <p>Ao encerrar, os lançamentos ficam bloqueados e a prestação segue para o Tramita.</p>
-            <label className="entity-confirm"><input type="checkbox" name="confirm" required /> Conferi os documentos exigidos pelo serviço de prestação de contas de convênio e autorizo o envio.</label>
-            <div><button>Encerrar e protocolar</button></div>
+            <LetterEditor id={report.id}>
+              <p>Ao encerrar, os lançamentos ficam bloqueados e a prestação segue para o Tramita.</p>
+              <label className="entity-confirm"><input type="checkbox" name="confirm" required /> Conferi o ofício e os documentos e autorizo o envio.</label>
+              <div><button>Encerrar e protocolar</button></div>
+            </LetterEditor>
           </form>}
-          {Boolean(report.has_letter) && <a href={`/painel/prestacoes/arquivos/${report.id}?tipo=oficio`}>Baixar ofício</a>}
+          {Boolean(report.has_letter) && <a href={`/painel/prestacoes/arquivos/${report.id}?tipo=oficio`}>Baixar ofício e relação de despesas</a>}
           {report.error && !report.delivered_externally && !report.protocol && <form action={retryReport.bind(null, report.id)}>
             <p role="status">Envio pendente ({report.error}). O sistema tenta novamente automaticamente até oito vezes.</p>
             <button className="secondary">Verificar fila e reativar tentativas esgotadas</button>

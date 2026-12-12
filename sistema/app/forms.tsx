@@ -67,10 +67,11 @@ export function ExpenseForm({ creditors, year, managedYears }: { creditors: stri
       </label>
       <label className="wide">Anexos opcionais
         <input type="file" name="attachments" multiple />
-        <small>Uso interno. Até 5 MB por arquivo e 20 MB por envio.</small>
+        <small>Arquivos restritos que acompanham a prestação. Até 5 MB por arquivo e 20 MB por envio.</small>
       </label>
     </fieldset>
     {message && <p role="alert" className="notice wide">{message}</p>}
-    <div className="wide"><button disabled={pending}>{pending ? "Salvando…" : "Salvar rascunho"}</button></div>
+    <p className="wide">Ao salvar, o lançamento e o PDF da nota fiscal ficam visíveis no portal público.</p>
+    <div className="wide"><button disabled={pending}>{pending ? "Salvando…" : "Salvar e publicar"}</button></div>
   </form>;
 }
