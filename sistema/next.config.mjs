@@ -1,6 +1,12 @@
 /** @type {import("next").NextConfig} */
 const config = {
   poweredByHeader: false,
+  images: {
+    localPatterns: [
+      { pathname: "/_next/static/media/**", search: "" },
+      { pathname: "/logos/*" },
+    ],
+  },
   experimental: { serverActions: { bodySizeLimit: "6mb" } },
   async redirects() {
     return [{

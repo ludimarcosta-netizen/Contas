@@ -11,7 +11,7 @@ import { EntityAccordion, EntityForm, MemberForm, MunicipalAuthorizationForm, Mu
 export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   await requireAdmin();
   const tramita = (await searchParams).tramita;
-  const organizations = entities().map(({ id, name, has_logo }) => ({ id, name, hasLogo: Boolean(has_logo) }));
+  const organizations = entities().map(({ id, name, logo_revision }) => ({ id, name, logo_revision }));
   const members = listMembers();
   const transfers = municipalTransfers().map(row => ({ ...row }));
   const authorizations = municipalAuthorizations().map(row => ({ ...row }));
@@ -40,7 +40,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
             <button className="secondary">Vincular pelo CNPJ</button>
             {tramitaAccount(entity.id) && <span>Conta vinculada</span>}
           </form>
-          <LogoForm id={entity.id} hasLogo={entity.hasLogo} />
+          <LogoForm id={entity.id} revision={entity.logo_revision} />
         </EntityAccordion>;
       })}
     </section>

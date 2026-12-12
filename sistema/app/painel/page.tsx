@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireAccount } from "../../lib/auth";
 import { database } from "../../lib/database.mjs";
 import { internalExpenses } from "../../lib/expenses";
-import { hasEntityLogo } from "../../lib/logos";
+import { entityLogoRevision } from "../../lib/logos";
 import { logout } from "../actions";
 import { field } from "../format";
 import { ExpenseForm } from "../forms";
@@ -35,7 +35,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/painel">) 
     {query.erro && <p role="alert" className="notice">{query.erro === "encerrado" ? "A prestação mensal ou o exercício já foi encerrado." : "A ação não foi aplicada. Confira a revisão do PDF, a justificativa ou o estado atual."}</p>}
     <details className="panel workspace-logo">
       <summary>Logo da entidade</summary>
-      <LogoForm id={user.entity_id} hasLogo={hasEntityLogo(user.entity_id)} />
+      <LogoForm id={user.entity_id} revision={entityLogoRevision(user.entity_id)} />
     </details>
     <div className="dashboard expense-dashboard">
       <section className="panel"><h2>Novo lançamento</h2><ExpenseForm creditors={creditors.map(row => row.name)} year={new Date().getFullYear()} /></section>

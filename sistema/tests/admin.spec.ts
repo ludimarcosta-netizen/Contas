@@ -108,18 +108,25 @@ test("administrador cria entidade e vincula responsável com acesso restrito", a
   await expect(visitor.getByRole("heading", { name: "Valor Repassado pelo Município" })).toBeVisible();
   await expect(visitor.getByText(/R\$\s*120\.000,50/)).toBeVisible();
   await expect(visitor.getByRole("link", { name: "Consultar lei ou edital" })).toHaveAttribute("href", "https://example.test/lei");
-  const logoUrl = (await visitor.locator(".entity-heading img").getAttribute("src"))!;
-  await expect.poll(() => visitor.locator(".entity-heading img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2);
-  const logoResponse = await visitor.request.get(logoUrl);
+  const logo = visitor.locator(".entity-heading img");
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  const optimizedUrl = new URL((await logo.getAttribute("src"))!, visitor.url());
+  expect(optimizedUrl.pathname).toBe("/_next/image");
+  const originalUrl = optimizedUrl.searchParams.get("url")!;
+  const logoResponse = await visitor.request.get(originalUrl);
   expect(logoResponse.headers()["content-type"]).toBe("image/png");
+  expect(logoResponse.headers()["cache-control"]).toContain("immutable");
   expect(await logoResponse.body()).toEqual(png);
-
   await member.locator("summary").filter({ hasText: "Logo da entidade" }).click();
   const replacement = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGPkVbVlYGBgYgADAAUuAHMRd4nqAAAAAElFTkSuQmCC", "base64");
   await member.getByLabel("Arquivo da logo").setInputFiles({ name: "nova.png", mimeType: "image/png", buffer: replacement });
   await member.getByRole("button", { name: "Salvar logo" }).click();
   await expect(member.getByText("Logo atualizada.")).toBeVisible();
-  expect(await (await visitor.request.get(logoUrl)).body()).toEqual(replacement);
+  expect((await visitor.request.get(originalUrl)).status()).toBe(404);
+  await visitor.reload();
+  const refreshed = new URL((await logo.getAttribute("src"))!, visitor.url()).searchParams.get("url")!;
+  expect(refreshed).not.toBe(originalUrl);
+  expect(await (await visitor.request.get(refreshed)).body()).toEqual(replacement);
   await expect(member.getByRole("button", { name: "Salvar link autorizativo" })).toHaveCount(0);
 
   await dialog.getByRole("button", { name: "Redefinir senha" }).click();

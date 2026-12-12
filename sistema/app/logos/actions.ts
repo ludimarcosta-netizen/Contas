@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { account } from "../../lib/auth";
 import { readLogo, saveLogo } from "../../lib/logos";
 
-type LogoResult = { message: string; error: boolean; revision?: number } | null;
+type LogoResult = { message: string; error: boolean; revision?: string } | null;
 
 export async function updateLogo(id: number, _previous: LogoResult, form: FormData): Promise<LogoResult> {
   const user = await account();
@@ -15,9 +15,10 @@ export async function updateLogo(id: number, _previous: LogoResult, form: FormDa
   }
   const logo = await readLogo(form.get("logo"));
   if (!logo) return { message: "Selecione uma imagem PNG, JPEG ou WebP válida de até 2 MB.", error: true };
-  if (!saveLogo(id, logo)) return { message: "Entidade indisponível.", error: true };
+  const revision = saveLogo(id, logo);
+  if (!revision) return { message: "Entidade indisponível.", error: true };
   revalidatePath("/");
   revalidatePath("/admin");
   revalidatePath("/painel");
-  return { message: "Logo atualizada.", error: false, revision: Date.now() };
+  return { message: "Logo atualizada.", error: false, revision };
 }

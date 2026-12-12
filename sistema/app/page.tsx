@@ -9,10 +9,11 @@ import { documentLabels, field, formatDate, money, months } from "./format";
 export default async function Portal({ searchParams }: PageProps<"/">) {
   await connection();
   const query = await searchParams;
-  const selected = entities().find(row => String(row.id) === field(query.entidade));
+  const organizations = entities();
+  const selected = organizations.find(row => String(row.id) === field(query.entidade));
   if (!selected) {
     const search = field(query.busca);
-    const rows = entities().filter(row => normalize(row.name).includes(normalize(search)));
+    const rows = organizations.filter(row => normalize(row.name).includes(normalize(search)));
     return <>
       <section className="intro public-intro directory-intro">
         <div><h1>Despesas das entidades</h1><p>Consulte credores e notas fiscais das despesas custeadas com recursos públicos.</p></div>
@@ -25,7 +26,7 @@ export default async function Portal({ searchParams }: PageProps<"/">) {
         <h2>Entidades participantes</h2>
         {rows.length ? <ul className="entity-list">{rows.map(row =>
           <li key={row.id}><Link href={"/?entidade=" + row.id}>
-            <span className="entity-brand">{Boolean(row.has_logo) && <Image src={"/logos/" + row.id} alt="" width={48} height={48} unoptimized className="entity-logo" />}{row.name}</span>
+            <span className="entity-brand">{row.logo_revision && <Image src={`/logos/${row.id}?v=${row.logo_revision}`} alt="" width={48} height={48} className="entity-logo" />}{row.name}</span>
             <span className="directory-arrow" aria-hidden="true">↗</span></Link></li>
         )}</ul> : <p className="empty">{search ? "Nenhuma entidade encontrada." : "Ainda não há entidades cadastradas."}</p>}
       </section>
@@ -53,7 +54,7 @@ export default async function Portal({ searchParams }: PageProps<"/">) {
     <section className="intro public-intro">
       <Link href="/" className="back-link">← Todas as entidades</Link>
       <div className="entity-brand entity-heading">
-        {Boolean(selected.has_logo) && <Image src={"/logos/" + selected.id} alt="" width={72} height={72} unoptimized className="entity-logo" />}
+        {selected.logo_revision && <Image src={`/logos/${selected.id}?v=${selected.logo_revision}`} alt="" width={72} height={72} loading="eager" className="entity-logo" />}
         <div><h1>{selected.name}</h1><p>Despesas publicadas pela entidade.</p></div>
       </div>
     </section>

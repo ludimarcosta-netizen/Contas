@@ -92,8 +92,9 @@ export function publicExpenses(entity: number, year: number | null, month: numbe
 export const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 export function entities() {
-  return database().prepare(`SELECT id,name,EXISTS(SELECT 1 FROM entity_logos l WHERE l.entity_id = entities.id) AS has_logo
-    FROM entities ORDER BY name`).all() as { id: number; name: string; has_logo: number }[];
+  return database().prepare(`SELECT e.id,e.name,l.revision AS logo_revision
+    FROM entities e LEFT JOIN entity_logos l ON l.entity_id = e.id ORDER BY e.name`).all() as
+    { id: number; name: string; logo_revision: string | null }[];
 }
 
 export function publishedYears(entity: number) {

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { database } from "./database.mjs";
 
 const maxLogoBytes = 2 * 1024 * 1024;
@@ -19,17 +20,21 @@ export async function readLogo(file: FormDataEntryValue | null) {
 }
 
 export function saveLogo(entityId: number, logo: NonNullable<Awaited<ReturnType<typeof readLogo>>>) {
-  return database().prepare(`INSERT INTO entity_logos(entity_id,media_type,content)
-    SELECT id,?,? FROM entities WHERE id = ?
-    ON CONFLICT(entity_id) DO UPDATE SET media_type = excluded.media_type, content = excluded.content`)
-    .run(logo.mediaType, logo.content, entityId).changes > 0;
+  const revision = randomUUID();
+  const changed = database().prepare(`INSERT INTO entity_logos(entity_id,media_type,content,revision)
+    SELECT id,?,?,? FROM entities WHERE id = ?
+    ON CONFLICT(entity_id) DO UPDATE SET media_type = excluded.media_type,
+      content = excluded.content, revision = excluded.revision`)
+    .run(logo.mediaType, logo.content, revision, entityId).changes;
+  if (changed) return revision;
 }
 
 export function entityLogo(entityId: number) {
-  return database().prepare("SELECT media_type,content FROM entity_logos WHERE entity_id = ?").get(entityId) as
-    { media_type: string; content: Uint8Array } | undefined;
+  return database().prepare("SELECT media_type,content,revision FROM entity_logos WHERE entity_id = ?").get(entityId) as
+    { media_type: string; content: Uint8Array; revision: string } | undefined;
 }
 
-export function hasEntityLogo(entityId: number) {
-  return Boolean(database().prepare("SELECT 1 FROM entity_logos WHERE entity_id = ?").get(entityId));
+export function entityLogoRevision(entityId: number) {
+  return (database().prepare("SELECT revision FROM entity_logos WHERE entity_id = ?").get(entityId) as
+    { revision: string } | undefined)?.revision;
 }
