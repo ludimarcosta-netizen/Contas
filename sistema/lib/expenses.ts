@@ -41,17 +41,22 @@ type Actor = { id: number; entity_id: number };
 
 export function saveExpense(user: Actor, data: z.output<typeof expenseInput>, pdf: Buffer) {
   return transaction(() => {
+    const issueYear = Number(data.issued.slice(0, 4));
+    const managed = database().prepare("SELECT 1 FROM accounting_years WHERE entity_id = ? AND year IN (?,?)")
+      .get(user.entity_id, data.year, issueYear);
+    if (managed && issueYear !== data.year) return "issue-year";
+    const month = managed ? Number(data.issued.slice(5, 7)) : data.month;
     database().prepare("INSERT INTO creditors(entity_id,name) VALUES (?,?) ON CONFLICT(entity_id,name) DO NOTHING")
       .run(user.entity_id, data.creditor);
     const creditor = database().prepare("SELECT id FROM creditors WHERE entity_id = ? AND name = ?")
       .get(user.entity_id, data.creditor) as { id: number };
     const expense = database().prepare(`INSERT INTO expenses(entity_id,creditor_id,year,month,invoice,issued,cents,description,pdf)
       VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(entity_id,creditor_id,invoice,issued) DO NOTHING`)
-      .run(user.entity_id, creditor.id, data.year, data.month, data.invoice, data.issued, data.value, data.description, pdf);
-    if (!expense.changes) return false;
+      .run(user.entity_id, creditor.id, data.year, month, data.invoice, data.issued, data.value, data.description, pdf);
+    if (!expense.changes) return "duplicate";
     database().prepare("INSERT INTO audit(expense_id,user_id,action) VALUES (?,?,'draft')")
       .run(expense.lastInsertRowid, user.id);
-    return true;
+    return "saved";
   });
 }
 

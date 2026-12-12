@@ -4,10 +4,10 @@ import { transaction } from "./expenses";
 
 type Actor = { id: number; entity_id: number };
 export type Report = {
-  id: number; year: number; month: number; object: string; agreement: string; closed_at: string | null;
+  id: number; year: number; month: number; end_month: number; delivered_externally: number; object: string; agreement: string; closed_at: string | null;
   protocol: string | null; error: string | null; has_letter: number; has_support: number;
 };
-export type ReportExpense = { id: number; creditor: string; invoice: string; cents: number; status: string; has_receipt: number };
+export type ReportExpense = { id: number; creditor: string; invoice: string; cents: number; month: number; status: string; has_receipt: number };
 
 export function accountingYears(entity: number) {
   return database().prepare("SELECT year, closed_at FROM accounting_years WHERE entity_id = ? ORDER BY year DESC")
@@ -15,16 +15,16 @@ export function accountingYears(entity: number) {
 }
 
 export function accountingReports(entity: number) {
-  return database().prepare(`SELECT id, year, month, object, agreement, closed_at, protocol, error, letter IS NOT NULL AS has_letter, supporting_pdf IS NOT NULL AS has_support
+  return database().prepare(`SELECT id, year, month, coalesce(end_month, month) AS end_month, delivered_externally, object, agreement, closed_at, protocol, error, letter IS NOT NULL AS has_letter, supporting_pdf IS NOT NULL AS has_support
     FROM accounting_reports WHERE entity_id = ? ORDER BY year DESC, month DESC`).all(entity) as Report[];
 }
 
-export function reportExpenses(entity: number, year: number, month: number) {
-  return database().prepare(`SELECT x.id, c.name AS creditor, x.invoice, x.cents, x.status,
+export function reportExpenses(entity: number, year: number, month: number, endMonth: number) {
+  return database().prepare(`SELECT x.id, c.name AS creditor, x.invoice, x.cents, x.month, x.status,
     EXISTS(SELECT 1 FROM accounting_receipts p WHERE p.expense_id = x.id) AS has_receipt
     FROM expenses x JOIN creditors c ON c.id = x.creditor_id
-    WHERE x.entity_id = ? AND x.year = ? AND x.month = ? AND x.status <> 'withdrawn' ORDER BY c.name, x.id`)
-    .all(entity, year, month) as ReportExpense[];
+    WHERE x.entity_id = ? AND x.year = ? AND x.month BETWEEN ? AND ? AND x.status <> 'withdrawn' ORDER BY x.month, c.name, x.id`)
+    .all(entity, year, month, endMonth) as ReportExpense[];
 }
 
 export function openYear(user: Actor, year: number) {
@@ -36,28 +36,33 @@ export function closeYear(user: Actor, year: number) {
   return database().prepare(`UPDATE accounting_years AS y SET closed_at = CURRENT_TIMESTAMP, closed_by = ?
     WHERE entity_id = ? AND year = ? AND closed_at IS NULL
     AND EXISTS (SELECT 1 FROM accounting_reports r WHERE r.entity_id = y.entity_id AND r.year = y.year)
-    AND NOT EXISTS (SELECT 1 FROM accounting_reports r WHERE r.entity_id = y.entity_id AND r.year = y.year AND r.protocol IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM accounting_reports r WHERE r.entity_id = y.entity_id AND r.year = y.year AND r.protocol IS NULL AND r.delivered_externally = 0)
     AND NOT EXISTS (SELECT 1 FROM expenses x WHERE x.entity_id = y.entity_id AND x.year = y.year
       AND x.status <> 'withdrawn' AND NOT EXISTS (SELECT 1 FROM accounting_reports r
-        WHERE r.entity_id = x.entity_id AND r.year = x.year AND r.month = x.month AND r.protocol IS NOT NULL))`)
+        WHERE r.entity_id = x.entity_id AND r.year = x.year AND x.month BETWEEN r.month AND coalesce(r.end_month, r.month) AND (r.protocol IS NOT NULL OR r.delivered_externally = 1)))`)
     .run(user.id, user.entity_id, year).changes;
 }
 
 export function openReport(user: Actor, year: number, month: number, object: string, agreement: string) {
-  return database().prepare(`INSERT OR IGNORE INTO accounting_reports(entity_id,year,month,object,agreement,event_id,opened_by)
-    SELECT entity_id,year,?,?,?,?,? FROM accounting_years WHERE entity_id = ? AND year = ? AND closed_at IS NULL`)
-    .run(month, object, agreement, randomUUID(), user.id, user.entity_id, year).changes;
+  return database().prepare(`INSERT INTO accounting_reports(entity_id,year,month,object,agreement,event_id,opened_by,end_month)
+    SELECT y.entity_id,y.year,?,?,?,?,?,max(?, coalesce((
+      SELECT max(x.month) FROM expenses x WHERE x.entity_id = y.entity_id AND x.year = y.year
+        AND x.status <> 'withdrawn'
+    ), 0))
+    FROM accounting_years y WHERE y.entity_id = ? AND y.year = ? AND y.closed_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM accounting_reports r WHERE r.entity_id = y.entity_id AND r.year = y.year
+        AND (r.closed_at IS NULL OR coalesce(r.end_month, r.month) >= ?))`)
+    .run(month, object, agreement, randomUUID(), user.id, month, user.entity_id, year, month).changes;
 }
 
-export function saveReceipt(user: Actor, expense: number, pdf: Buffer) {
+export function saveReceipt(user: Actor, report: number, expense: number, pdf: Buffer) {
   return database().prepare(`INSERT INTO accounting_receipts(expense_id,pdf,uploaded_by)
     SELECT x.id, ?, ? FROM expenses x JOIN accounting_reports r
-      ON r.entity_id = x.entity_id AND r.year = x.year AND r.month = x.month
-    WHERE x.id = ? AND x.entity_id = ? AND r.closed_at IS NULL AND x.status <> 'withdrawn'
+      ON r.entity_id = x.entity_id AND r.year = x.year AND x.month BETWEEN r.month AND coalesce(r.end_month, r.month)
+    WHERE x.id = ? AND x.entity_id = ? AND r.id = ? AND r.closed_at IS NULL AND x.status <> 'withdrawn'
     ON CONFLICT(expense_id) DO UPDATE SET pdf = excluded.pdf, uploaded_by = excluded.uploaded_by,
-      uploaded_at = CURRENT_TIMESTAMP`).run(pdf, user.id, expense, user.entity_id).changes;
+      uploaded_at = CURRENT_TIMESTAMP`).run(pdf, user.id, expense, user.entity_id, report).changes;
 }
-
 export function tramitaAccount(entity: number) {
   return (database().prepare("SELECT account_id FROM tramita_accounts WHERE entity_id = ?")
     .get(entity) as { account_id: string } | undefined)?.account_id;
@@ -70,7 +75,7 @@ export function closeReport(user: Actor, id: number) {
     if (!report) return "estado";
     const account = tramitaAccount(user.entity_id);
     if (!account) return "vinculo";
-    const expenses = reportExpenses(user.entity_id, report.year, report.month);
+    const expenses = reportExpenses(user.entity_id, report.year, report.month, report.end_month);
     if (!expenses.length || expenses.some(row => row.status !== "published" || !row.has_receipt)) return "documentos";
     const entity = db.prepare("SELECT name FROM entities WHERE id = ?").get(user.entity_id) as { name: string };
     const member = db.prepare("SELECT name, email FROM users WHERE id = ?").get(user.id) as { name: string | null; email: string };
@@ -80,13 +85,13 @@ export function closeReport(user: Actor, id: number) {
       .get(user.entity_id, report.year) as { url: string } | undefined;
     const size = db.prepare(`SELECT sum(length(x.pdf) + length(p.pdf)) AS bytes FROM expenses x
       JOIN accounting_receipts p ON p.expense_id = x.id
-      WHERE x.entity_id = ? AND x.year = ? AND x.month = ? AND x.status = 'published'`)
-      .get(user.entity_id, report.year, report.month) as { bytes: number };
+      WHERE x.entity_id = ? AND x.year = ? AND x.month BETWEEN ? AND ? AND x.status = 'published'`)
+      .get(user.entity_id, report.year, report.month, report.end_month) as { bytes: number };
     const supporting = db.prepare("SELECT coalesce(length(supporting_pdf),0) AS bytes FROM accounting_reports WHERE id = ?").get(id) as { bytes: number };
     if (size.bytes + supporting.bytes > 18 * 1024 * 1024) return "tamanho";
     const payload = JSON.stringify({
       account, entity: entity.name, representative: member.name ?? member.email,
-      year: report.year, month: report.month, object: report.object, agreement: report.agreement,
+      year: report.year, month: report.month, endMonth: report.end_month, object: report.object, agreement: report.agreement,
       transfer: transfer?.cents ?? null, authorization: authorization?.url ?? null, expenses,
     });
     db.prepare(`UPDATE accounting_reports SET closed_by = ?, closed_at = CURRENT_TIMESTAMP,

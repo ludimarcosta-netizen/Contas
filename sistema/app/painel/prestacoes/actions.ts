@@ -25,19 +25,21 @@ export async function manageYear(form: FormData) {
 export async function startReport(form: FormData) {
   const user = await requireAccount();
   const input = z.object({
-    year: yearInput, month: z.coerce.number().int().min(1).max(12),
+    period: z.string().regex(/^\d{4}-(?:[1-9]|1[0-2])$/),
     object: z.string().trim().min(3).max(400), agreement: z.string().trim().max(100),
   }).safeParse(Object.fromEntries(form));
   if (!input.success) return feedback("invalido");
-  const { year, month, object, agreement } = input.data;
+  const { period, object, agreement } = input.data;
+  const [year, month] = period.split("-").map(Number);
+  if (!yearInput.safeParse(year).success) return feedback("invalido");
   feedback(openReport(user, year, month, object, agreement) ? "aberta" : "estado");
 }
 
 export async function uploadReceipt(id: number, expense: number, form: FormData) {
   const user = await requireAccount();
   const pdf = await readPdf(form.get("receipt"));
-  if (!pdf || !idInput.safeParse(expense).success) return feedback("pdf", id);
-  feedback(saveReceipt(user, expense, pdf) ? "comprovante" : "estado", id);
+  if (!pdf || !idInput.safeParse(expense).success || !idInput.safeParse(id).success) return feedback("pdf", id);
+  feedback(saveReceipt(user, id, expense, pdf) ? "comprovante" : "estado", id);
 }
 
 export async function finishReport(id: number, form: FormData) {
@@ -53,7 +55,7 @@ export async function retryReport(id: number) {
   const user = await requireAccount();
   if (!idInput.safeParse(id).success) return feedback("invalido");
   database().prepare(`UPDATE accounting_reports SET attempts = 0, retry_at = 0
-    WHERE id = ? AND entity_id = ? AND attempts >= 8 AND protocol IS NULL AND closed_at IS NOT NULL`)
+    WHERE id = ? AND entity_id = ? AND attempts >= 8 AND delivered_externally = 0 AND protocol IS NULL AND closed_at IS NOT NULL`)
     .run(id, user.entity_id);
   feedback("fila", id);
 }

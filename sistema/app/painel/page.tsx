@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { accountingYears } from "../../lib/accounting";
 import { requireAccount } from "../../lib/auth";
 import { database } from "../../lib/database.mjs";
 import { internalExpenses } from "../../lib/expenses";
@@ -19,6 +20,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/painel">) 
   const user = await requireAccount();
   const query = await searchParams;
   const expenses = internalExpenses(user.entity_id);
+  const years = accountingYears(user.entity_id).map(row => row.year);
   const creditors = database().prepare("SELECT name FROM creditors WHERE entity_id = ? ORDER BY name").all(user.entity_id) as { name: string }[];
   const message = success.get(field(query.feito));
 
@@ -38,7 +40,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/painel">) 
       <LogoForm id={user.entity_id} revision={entityLogoRevision(user.entity_id)} />
     </details>
     <div className="dashboard expense-dashboard">
-      <section className="panel"><h2>Novo lançamento</h2><ExpenseForm creditors={creditors.map(row => row.name)} year={new Date().getFullYear()} /></section>
+      <section className="panel"><h2>Novo lançamento</h2><ExpenseForm creditors={creditors.map(row => row.name)} year={new Date().getFullYear()} managedYears={years} /></section>
       <RecentExpenses expenses={expenses} />
     </div>
   </>;

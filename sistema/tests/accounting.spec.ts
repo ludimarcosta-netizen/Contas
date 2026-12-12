@@ -6,11 +6,11 @@ import { unzipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { hashPassword } from "../lib/password.mjs";
 
-test("fecha competência após comprovante privado e envia o ofício ao Tramita", async ({ page, browser }) => {
+test("fecha novembro e dezembro juntos sem reenviar a competência histórica", async ({ page, browser }) => {
   test.setTimeout(55_000);
   const db = new DatabaseSync(process.env.DATA_FILE!);
   const account = randomUUID();
-  const calls: { path: string; signature: string; expected: string; account?: string }[] = [];
+  const calls: { path: string; signature: string; expected: string; account?: string; period?: string }[] = [];
   let receivedFiles: string[] = [];
   let prompt = "";
   const server = createServer(async (req, res) => {
@@ -20,7 +20,7 @@ test("fecha competência após comprovante privado e envia o ofício ao Tramita"
     const data = JSON.parse(body);
     const expected = createHmac("sha256", "contas-test".repeat(4))
       .update(`${req.headers["x-integracao-timestamp"]}.${req.headers["x-integracao-id"]}.POST.${req.url}.${body}`).digest("hex");
-    calls.push({ path: req.url!, signature: String(req.headers["x-integracao-assinatura"]), expected, account: data.account });
+    calls.push({ path: req.url!, signature: String(req.headers["x-integracao-assinatura"]), expected, account: data.account, period: data.period });
     res.setHeader("Content-Type", "application/json");
     if (req.url?.endsWith("/conta")) return res.end(JSON.stringify({ account, name: "Entidade Teste Competência" }));
     if (req.url === "/api/chat") {
@@ -36,16 +36,21 @@ test("fecha competência após comprovante privado e envia o ofício ao Tramita"
   try {
     const entity = db.prepare("INSERT INTO entities(name) VALUES (?)").run("Entidade Teste Competência").lastInsertRowid;
     const password = hashPassword("Teste-contas-123");
-    db.prepare("INSERT INTO users(entity_id,email,password,name) VALUES (?,?,?,?)")
-      .run(entity, "competencia@example.test", password, "Pessoa Responsável");
+    const actor = db.prepare("INSERT INTO users(entity_id,email,password,name) VALUES (?,?,?,?)")
+      .run(entity, "competencia@example.test", password, "Pessoa Responsável").lastInsertRowid;
     db.prepare("INSERT INTO administrators(email,password) VALUES (?,?)").run("competencia-admin@example.test", password);
     const creditor = db.prepare("INSERT INTO creditors(entity_id,name) VALUES (?,?)").run(entity, "Fornecedor da Competência").lastInsertRowid;
     const pdf = await PDFDocument.create();
     pdf.addPage();
     const bytes = Buffer.from(await pdf.save());
     const expense = db.prepare(`INSERT INTO expenses(entity_id,creditor_id,year,month,invoice,issued,cents,description,pdf,status)
-      VALUES (?,?,2026,1,'123','2026-01-04',7000,'Despesa da competência',?,'published')`).run(entity, creditor, bytes).lastInsertRowid;
+      VALUES (?,?,2026,11,'123','2026-11-04',7000,'Despesa da competência',?,'published')`).run(entity, creditor, bytes).lastInsertRowid;
 
+    db.prepare("INSERT INTO accounting_years(entity_id,year,opened_by) VALUES (?,2026,?)").run(entity, actor);
+    const historical = db.prepare(`INSERT INTO expenses(entity_id,creditor_id,year,month,invoice,issued,cents,description,pdf,status)
+      VALUES (?,?,2026,10,'999','2026-10-20',9000,'Despesa já entregue',?,'published')`).run(entity, creditor, bytes).lastInsertRowid;
+    db.prepare(`INSERT INTO accounting_reports(entity_id,year,month,object,agreement,event_id,opened_by,closed_at,delivered_externally)
+      VALUES (?,2026,10,'Projeto da entidade','',?,?,CURRENT_TIMESTAMP,1)`).run(entity, randomUUID(), actor);
     async function login(target: typeof page, email: string) {
       await target.goto("/entrar");
       await target.getByLabel("E-mail").fill(email);
@@ -62,20 +67,44 @@ test("fecha competência após comprovante privado e envia o ofício ao Tramita"
     const owner = await browser.newPage();
     await login(owner, "competencia@example.test");
     await owner.getByRole("link", { name: "Prestações de contas" }).click();
-    await owner.getByLabel("Ano", { exact: true }).fill("2026");
-    await owner.getByRole("button", { name: "Abrir exercício" }).click();
+    const history = owner.locator("details").filter({ has: owner.getByText("Outubro de 2026 · Fechada e entregue à Prefeitura", { exact: true }) });
+    await history.locator("summary").click();
+    expect(await history.getByRole("button", { name: "Encerrar e protocolar" }).count()).toBe(0);
+    expect(await history.getByLabel("Comprovante bancário (PDF)").count()).toBe(0);
+    await expect(owner.getByLabel("Competência inicial")).toHaveValue("2026-11");
     await owner.getByLabel("Objeto do convênio").fill("Projeto da entidade");
     await owner.getByRole("button", { name: "Iniciar prestação", exact: true }).click();
+    await owner.getByLabel("Ano", { exact: true }).fill("2027");
+    await owner.getByRole("button", { name: "Abrir exercício" }).click();
+    await expect(owner.getByText("2027 · Aberto")).toBeVisible();
+
+    await owner.getByRole("link", { name: "Voltar aos lançamentos" }).click();
+    await owner.getByRole("combobox", { name: "Credor", exact: true }).fill("Fornecedor da Competência");
+    await owner.getByLabel("Número da nota").fill("124");
+    await owner.getByLabel("Data de emissão").fill("2026-12-04");
+    await expect(owner.getByLabel("Mês de referência")).toHaveValue("Dezembro");
+    await owner.getByLabel("Valor custeado com recursos públicos").fill("80");
+    await owner.getByLabel("Descrição da despesa").fill("Despesa de dezembro");
+    await owner.getByLabel("Nota fiscal (PDF, até 5 MB)").setInputFiles({ name: "nf.pdf", mimeType: "application/pdf", buffer: bytes });
+    await owner.getByRole("button", { name: "Salvar rascunho" }).click();
+    await expect(owner.getByText("Rascunho salvo.")).toBeVisible();
+    const december = db.prepare("SELECT id,month FROM expenses WHERE entity_id=? AND invoice='124'").get(entity) as { id: number; month: number };
+    expect(december.month).toBe(12);
+    db.prepare("UPDATE expenses SET status='published' WHERE id=?").run(december.id);
+    await owner.getByRole("link", { name: "Prestações de contas" }).click();
+    await expect(owner.getByText("Novembro a dezembro de 2026 · Aberta", { exact: true })).toBeVisible();
     await owner.getByRole("checkbox", { name: /Conferi os documentos/ }).check();
     await owner.getByRole("button", { name: "Encerrar e protocolar" }).click();
     await expect(owner.getByRole("status")).toContainText("anexe o comprovante bancário");
 
-    await owner.getByLabel("Comprovante bancário (PDF)").setInputFiles({ name: "banco.pdf", mimeType: "application/pdf", buffer: bytes });
-    await owner.getByRole("button", { name: "Enviar comprovante" }).click();
-    await expect(owner.getByRole("status")).toContainText("Comprovante salvo");
-    const url = (await owner.getByRole("link", { name: "Baixar comprovante" }).getAttribute("href"))!;
-    expect((await owner.request.get(url)).status()).toBe(200);
-    const guest = await browser.newPage();
+    for (const invoice of ["123", "124"]) {
+      const row = owner.locator(".accounting-expenses li").filter({ hasText: `Documento ${invoice}` });
+      await row.getByLabel("Comprovante bancário (PDF)").setInputFiles({ name: "banco.pdf", mimeType: "application/pdf", buffer: bytes });
+      await row.getByRole("button", { name: "Enviar comprovante" }).click();
+      await expect(row.getByRole("link", { name: "Baixar comprovante" })).toBeVisible();
+    }
+    const url = (await owner.getByRole("link", { name: "Baixar comprovante" }).first().getAttribute("href"))!;
+    expect((await owner.request.get(url)).status()).toBe(200);    const guest = await browser.newPage();
     await guest.goto(`/?entidade=${entity}`);
     expect((await guest.request.get(url)).status()).toBe(404);
     expect((await page.request.get(url)).status()).toBe(404);
@@ -92,9 +121,12 @@ test("fecha competência após comprovante privado e envia o ofício ao Tramita"
     expect(prompt).toContain("documentos seguem anexos");
     expect(prompt).not.toMatch(/Janeiro|2026/);
     expect(receivedFiles).toContain(`despesas/${expense}-comprovante-bancario.pdf`);
+    expect(receivedFiles).toContain(`despesas/${december.id}-comprovante-bancario.pdf`);
+    expect(receivedFiles).not.toContain(`despesas/${historical}-documento.pdf`);
+    expect(calls.find(call => call.path.endsWith("/prestacoes"))?.period).toBe("Novembro a dezembro de 2026");
     expect(calls.filter(call => call.path.includes("/integracao/")).every(call => call.signature === `sha256=${call.expected}`)).toBe(true);
     expect(calls.find(call => call.path.endsWith("/prestacoes"))?.account).toBe(account);
-    await owner.getByRole("button", { name: "Encerrar exercício" }).click();
+    await owner.getByRole("listitem").filter({ hasText: "2026 · Aberto" }).getByRole("button", { name: "Encerrar exercício" }).click();
     await expect(owner.getByRole("status")).toContainText("Exercício encerrado");
     await owner.close();
     await guest.close();

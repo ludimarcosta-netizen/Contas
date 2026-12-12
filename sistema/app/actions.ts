@@ -27,9 +27,11 @@ export async function createExpense(_: string, form: FormData) {
   const pdf = await readPdf(form.get("pdf"));
   if (!pdf) return "Anexe uma nota fiscal em PDF de até 5 MB.";
   try {
-    if (!saveExpense(user, input.data, pdf)) return "Já existe um lançamento com esse credor, número e data de emissão.";
+    const result = saveExpense(user, input.data, pdf);
+    if (result === "duplicate") return "Já existe um lançamento com esse credor, número e data de emissão.";
+    if (result === "issue-year") return "Selecione o exercício correspondente à data de emissão do documento.";
   } catch (error) {
-    if (error instanceof Error && error.message === "ACCOUNTING_CLOSED") return "A prestação mensal ou o exercício já foi encerrado.";
+    if (error instanceof Error && error.message === "ACCOUNTING_CLOSED") return "A prestação ou o exercício já foi encerrado.";
     throw error;
   }
   redirect("/painel?feito=rascunho");

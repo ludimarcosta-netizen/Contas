@@ -1,12 +1,12 @@
 import { tramitaRequest } from "./tramita";
 import { zipSync } from "fflate";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { money, months } from "../app/format";
+import { accountingPeriod, money } from "../app/format";
 import { database } from "./database.mjs";
 import type { ReportExpense } from "./accounting";
 
 type Snapshot = {
-  account: string; entity: string; representative: string; year: number; month: number;
+  account: string; entity: string; representative: string; year: number; month: number; endMonth?: number;
   object: string; agreement: string; transfer: number | null; authorization: string | null;
   expenses: ReportExpense[];
 };
@@ -74,7 +74,8 @@ async function makeLetter(snapshot: Snapshot, month: string, closedAt: string) {
 async function deliver(job: Job) {
   const db = database();
   const snapshot: Snapshot = JSON.parse(job.payload);
-  const month = `${months[snapshot.month - 1]} de ${snapshot.year}`;
+  const endMonth = snapshot.endMonth ?? snapshot.month;
+  const month = accountingPeriod(snapshot.year, snapshot.month, endMonth);
   let archive = job.archive;
   if (!archive) {
     const row = db.prepare("SELECT closed_at, supporting_pdf FROM accounting_reports WHERE id = ?").get(job.id) as { closed_at: string; supporting_pdf: Uint8Array | null };
@@ -83,7 +84,7 @@ async function deliver(job: Job) {
     if (row.supporting_pdf) files["documentacao-complementar.pdf"] = row.supporting_pdf;
     const rows = db.prepare(`SELECT x.id, x.pdf, p.pdf AS receipt FROM expenses x
       JOIN accounting_receipts p ON p.expense_id = x.id WHERE x.entity_id = ? AND x.year = ?
-      AND x.month = ? AND x.status = 'published' ORDER BY x.id`).all(job.entity_id, snapshot.year, snapshot.month) as
+      AND x.month BETWEEN ? AND ? AND x.status = 'published' ORDER BY x.id`).all(job.entity_id, snapshot.year, snapshot.month, endMonth) as
       { id: number; pdf: Uint8Array; receipt: Uint8Array }[];
     for (const item of rows) {
       files[`despesas/${item.id}-documento.pdf`] = item.pdf;
@@ -112,7 +113,7 @@ export async function processAccountingDelivery() {
     const db = database();
     const job = db.prepare(`UPDATE accounting_reports SET attempts = attempts + 1, retry_at = unixepoch() + 300
       WHERE id = (SELECT id FROM accounting_reports WHERE closed_at IS NOT NULL AND protocol IS NULL
-        AND retry_at <= unixepoch() AND attempts < 8 ORDER BY id LIMIT 1)
+        AND delivered_externally = 0 AND payload IS NOT NULL AND retry_at <= unixepoch() AND attempts < 8 ORDER BY id LIMIT 1)
       RETURNING id, entity_id, event_id, payload, archive`).get() as Job | undefined;
     if (!job) return;
     try {

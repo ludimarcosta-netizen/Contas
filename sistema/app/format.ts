@@ -7,3 +7,9 @@ export function field(value: string | string[] | undefined) {
 }
 
 export const documentLabels = { invoice: "Nota fiscal", boleto: "Boleto", receipt: "Recibo", tariff: "Tarifa bancária" } as const;
+
+export function accountingPeriod(year: number, first: number, last: number) {
+  const start = months[first - 1];
+  const label = first === last ? start : `${start} a ${months[last - 1].toLowerCase()}`;
+  return `${label} de ${year}`;
+}
