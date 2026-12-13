@@ -53,7 +53,9 @@ test("revela a senha e redefine o acesso com um código de uso único", async ({
   await recovery.getByLabel("E-mail cadastrado").fill(email);
   await submit(code!);
   await expect(recovery.getByRole("alert").filter({ hasText: "Código inválido" })).toBeVisible();
-  await recovery.getByRole("link", { name: "Voltar para o acesso" }).click();
+  await recovery.goto("/entrar");
+  await recovery.getByRole("button", { name: "Mostrar senha" }).click();
+  await expect(recovery.getByRole("button", { name: "Ocultar senha" })).toBeVisible();
   await recovery.getByLabel("E-mail").fill(email);
   await recovery.getByLabel("Senha", { exact: true }).fill(replacement);
   await recovery.getByRole("button", { name: "Entrar" }).click();
