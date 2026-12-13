@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { createExpense, login } from "./actions";
 import { months } from "./format";
@@ -7,9 +8,25 @@ import { NfeImport } from "./nfe-import";
 
 export function LoginForm() {
   const [message, action, pending] = useActionState(login, "");
+  const [visible, setVisible] = useState(false);
   return <form action={action} className="stack">
     <label>E-mail<input type="email" name="email" autoComplete="username" required maxLength={254} /></label>
-    <label>Senha<input type="password" name="password" autoComplete="current-password" required maxLength={128} /></label>
+    <div className="login-password">
+      <label htmlFor="login-password">Senha</label>
+      <div>
+        <input id="login-password" type={visible ? "text" : "password"} name="password"
+          autoComplete="current-password" required maxLength={128} />
+        <button type="button" aria-label={visible ? "Ocultar senha" : "Mostrar senha"} aria-controls="login-password"
+          onClick={() => setVisible(value => !value)}>
+          <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+            <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z" />
+            <circle cx="12" cy="12" r="2.5" />
+            {visible && <path d="m3 3 18 18" />}
+          </svg>
+        </button>
+      </div>
+    </div>
+    <Link href="/recuperar-senha">Esqueci minha senha</Link>
     {message && <p role="alert" className="notice">{message}</p>}
     <button disabled={pending}>{pending ? "Entrando…" : "Entrar"}</button>
   </form>;

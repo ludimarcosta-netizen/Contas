@@ -257,3 +257,19 @@ body:has(.pdf-dialog[open]) { overflow: hidden; }
 @media (max-width: 440px) {
   .recent-filters { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
+
+.login-password { display: grid; gap: .4rem; width: 100%; }
+.login-password > div { position: relative; }
+.login-password input { width: 100%; padding-inline-end: 5.25rem; }
+.login-password button {
+  position: absolute;
+  inset-inline-end: 2.55rem;
+  inset-block: 2px;
+  display: grid;
+  place-content: center;
+  width: 2.5rem;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+.password-recovery form + form { margin-block: 1.5rem; }

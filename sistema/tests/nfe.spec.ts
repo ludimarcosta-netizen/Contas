@@ -22,7 +22,7 @@ test("importa XML de NF-e, preserva o período e registra só o valor custeado",
 
   await page.goto("/entrar");
   await page.getByLabel("E-mail").fill("importacao@example.test");
-  await page.getByLabel("Senha").fill(password);
+  await page.getByLabel("Senha", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("heading", { name: "Entidade Importação" })).toBeVisible();
   await page.getByRole("spinbutton", { name: "Exercício" }).fill("2025");

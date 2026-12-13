@@ -18,7 +18,7 @@ test("publica, substitui, filtra e remove lançamento", async ({ page, browser }
   await page.goto("/painel");
   await expect(page).toHaveURL(/\/entrar$/);
   await page.getByLabel("E-mail").fill("piloto@example.test");
-  await page.getByLabel("Senha").fill(password);
+  await page.getByLabel("Senha", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("heading", { name: "Entidade Piloto" })).toBeVisible();
   await page.getByRole("combobox", { name: "Credor", exact: true }).fill("Ótica Piloto");
@@ -146,7 +146,7 @@ test("busca e pagina os lançamentos sem limpar o formulário", async ({ page })
 
   await page.goto("/entrar");
   await page.getByLabel("E-mail").fill("paginacao@example.test");
-  await page.getByLabel("Senha").fill(password);
+  await page.getByLabel("Senha", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Entrar" }).click();
   const pagination = page.getByRole("navigation", { name: "Paginação dos lançamentos" });
   const rows = page.locator(".recent-item > summary");

@@ -13,7 +13,7 @@ test("administrador cria entidade e vincula responsável com acesso restrito", a
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/entrar$/);
   await page.getByLabel("E-mail").fill("admin@example.test");
-  await page.getByLabel("Senha").fill(password);
+  await page.getByLabel("Senha", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("heading", { name: "Administração geral" })).toBeVisible();
 
@@ -31,7 +31,7 @@ test("administrador cria entidade e vincula responsável com acesso restrito", a
   const member = await browser.newPage();
   await member.goto("/entrar");
   await member.getByLabel("E-mail").fill("vinculado@example.test");
-  await member.getByLabel("Senha").fill(await credential.innerText());
+  await member.getByLabel("Senha", { exact: true }).fill(await credential.innerText());
   await member.getByRole("button", { name: "Entrar" }).click();
   await expect(member).toHaveURL(/\/alterar-senha$/);
   await member.goto("/painel");

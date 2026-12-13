@@ -107,7 +107,7 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     async function login(target: typeof page, email: string) {
       await target.goto("/entrar");
       await target.getByLabel("E-mail").fill(email);
-      await target.getByLabel("Senha").fill("Teste-contas-123");
+      await target.getByLabel("Senha", { exact: true }).fill("Teste-contas-123");
       await target.getByRole("button", { name: "Entrar" }).click();
     }
     await login(page, "competencia-admin@example.test");
