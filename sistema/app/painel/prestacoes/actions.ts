@@ -153,7 +153,9 @@ export async function finishReport(id: number, form: FormData) {
   if (!eligible.ok) return feedback(eligible.status === 404 || eligible.status === 403 ? "signatario" : "integracao", id);
   const signer = z.object({ signer: z.uuid() }).safeParse(await eligible.json().catch(() => null));
   if (!signer.success) return feedback("integracao", id);
-  feedback(closeReport(user, id, content.data, signer.data.signer) ?? "encerrada", id);
+  const error = closeReport(user, id, content.data, signer.data.signer);
+  if (error) return feedback(error, id);
+  redirect(`/painel/prestacoes?retorno=encerrada#assinatura-${id}`);
 }
 
 export async function retryReport(id: number) {

@@ -7,7 +7,7 @@ import { accountingPeriod, documentLabels, money, months } from "../../format";
 import { PdfLink } from "../../pdf-viewer";
 import { LetterEditor } from "./letter-editor";
 import { RefreshStatus } from "./refresh-status";
-import { SignatureForm } from "./signature-form";
+import { PrepareSignatureButton, SignatureForm } from "./signature-form";
 import { finishReport, manageYear, replaceReportDocument, retryReport, startReport, uploadBankStatement, uploadReceipt, uploadSupporting } from "./actions";
 
 const notices: Record<string, string> = {
@@ -30,7 +30,6 @@ const notices: Record<string, string> = {
   extratoSalvo: "Extrato bancário salvo na área restrita.",
   integracao: "A integração do Contas com o Tramita precisa estar configurada e disponível.",
   signatario: "A administração precisa vincular o CPF do responsável a uma conta pessoal com identidade conferida no Tramita.",
-  encerrada: "Prestação preparada. Assim que o ofício estiver disponível, você poderá assiná-lo aqui.",
   fila: "A conferência do andamento foi solicitada.",
 };
 
@@ -46,9 +45,10 @@ export default async function AccountingPage({ searchParams }: PageProps<"/paine
     });
   const query = (await searchParams).retorno;
   const message = typeof query === "string" && Object.hasOwn(notices, query) ? notices[query] : null;
+  const pendingReports = reports.filter(report => report.needs_signature && !report.protocol && report.attempts < 8);
 
   return <div className="accounting-workspace">
-    {reports.some(report => report.needs_signature && !report.protocol && !report.error) && <RefreshStatus />}
+    {pendingReports.length > 0 && <RefreshStatus preparing={pendingReports.some(report => !report.error && !report.signature_id)} />}
     <section className="workspace-intro results">
       <div><h1>Prestações de contas</h1><p>{user.name}</p></div>
       <nav className="workspace-actions" aria-label="Ações da prestação">
@@ -155,7 +155,7 @@ export default async function AccountingPage({ searchParams }: PageProps<"/paine
             <LetterEditor id={report.id}>
               <p>Ao encerrar, os lançamentos ficam bloqueados. Você poderá conferir os arquivos e assinar o ofício aqui no Contas.</p>
               <label className="entity-confirm"><input type="checkbox" name="confirm" required /> Conferi o ofício, os documentos e a cobertura do período no extrato. Autorizo o envio após a assinatura.</label>
-              <div><button>Preparar para assinar</button></div>
+              <div><PrepareSignatureButton /></div>
             </LetterEditor>
           </form>}
           <div className="accounting-document-links">
@@ -170,7 +170,14 @@ export default async function AccountingPage({ searchParams }: PageProps<"/paine
               {Boolean(report.has_relation) && <a href={`/painel/prestacoes/arquivos/${report.id}?tipo=relacao`}>Baixar relação de despesas</a>}
             </>}
           </div>
-          {report.signature_id && !report.signature_verification && report.closed_by === user.id && <SignatureForm id={report.id} />}
+          {report.needs_signature && !report.signature_verification && report.closed_by === user.id &&
+            <div id={`assinatura-${report.id}`} className="signature-anchor">
+              {report.signature_id ? <SignatureForm id={report.id} /> : !report.error &&
+                <p role="status" className="signature-panel signature-preparing">
+                  <span className="signature-spinner" aria-hidden="true" />
+                  <span><strong>Preparando ofício para assinatura…</strong><small>O campo de senha aparecerá aqui quando o documento estiver pronto.</small></span>
+                </p>}
+            </div>}
           {report.error && !report.delivered_externally && !report.protocol && <form action={retryReport.bind(null, report.id)}>
             <p role="status">Envio pendente ({report.error}). O sistema tenta novamente automaticamente até oito vezes.</p>
             <button className="secondary">Verificar fila e reativar tentativas esgotadas</button>

@@ -14,6 +14,7 @@ export type Report = {
   needs_signature: number;
   closed_by: number | null; has_relation: number;
   has_statement: number; has_submission: number;
+  attempts: number;
 };
 export type ReportExpense = Pick<Expense, "id" | "creditor" | "invoice" | "cents" | "month" | "status" | "document_type"> & { has_receipt: number };
 
@@ -25,7 +26,7 @@ export function accountingYears(entity: number) {
 export function accountingReports(entity: number) {
   return database().prepare(`SELECT id, year, month, coalesce(end_month, month) AS end_month, delivered_externally, object, agreement, closed_at, protocol, error, signature_id, signature_verification,
     json_extract(payload, '$.signature.event') IS NOT NULL AS needs_signature,
-    closed_by, expense_relation IS NOT NULL AS has_relation, bank_statement IS NOT NULL AS has_statement,
+    closed_by, attempts, expense_relation IS NOT NULL AS has_relation, bank_statement IS NOT NULL AS has_statement,
     submission_pdf IS NOT NULL AS has_submission,
     letter IS NOT NULL AS has_letter, supporting_pdf IS NOT NULL AS has_support
     FROM accounting_reports WHERE entity_id = ? ORDER BY year DESC, month DESC`).all(entity) as Report[];

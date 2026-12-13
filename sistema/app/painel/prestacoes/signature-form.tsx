@@ -1,9 +1,18 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import { signReport } from "./actions";
 import { assinarHashSerpro } from "./serpro";
+
+export function PrepareSignatureButton() {
+  const { pending } = useFormStatus();
+  return <button type="submit" disabled={pending}>
+    {pending && <span className="signature-spinner" aria-hidden="true" />}
+    {pending ? "Preparando ofício…" : "Preparar para assinar"}
+  </button>;
+}
 
 export function SignatureForm({ id }: { id: number }) {
   const router = useRouter();

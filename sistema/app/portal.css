@@ -236,6 +236,11 @@ body:has(.pdf-dialog[open]) { overflow: hidden; }
 .signature-panel { margin-top: 1rem; border: 1px solid var(--line); border-radius: var(--control-radius); padding: 1rem; background: var(--background); }
 .signature-panel h3 { color: var(--deep); font-weight: 700; }
 .signature-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.signature-anchor { scroll-margin-block-start: 1rem; }
+.signature-preparing { display: flex; align-items: center; gap: .75rem; color: var(--deep); }
+.signature-spinner { width: 1em; height: 1em; flex: none; margin-inline-end: .25rem; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: signature-spin .85s linear infinite; }
+@keyframes signature-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .signature-spinner { animation: none; } }
 .signature-panel > p { margin-top: .6rem; }
 .signature-panel > p:has(+ button) { margin: 0 0 .6rem; }
 

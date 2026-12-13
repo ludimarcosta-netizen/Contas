@@ -17,6 +17,8 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
   const calls: { path: string; signature: string; expected: string; account?: string; period?: string }[] = [];
   const receivedFiles = new Map<string, Buffer>();
   let submitted: Buffer = Buffer.alloc(0);
+  let releasePreparation = () => {};
+  const preparation = new Promise<void>(resolve => { releasePreparation = resolve; });
   let prompt = "";
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -34,6 +36,7 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     }
     if (req.url?.endsWith("/assinatura")) {
       expect(data.signer).toBe(signerId);
+      await preparation;
       const pdf = await PDFDocument.load(Buffer.from(data.letter, "base64"));
       expect(pdf.getPageCount()).toBe(1);
       pdf.addPage([600, 800]);
@@ -282,9 +285,12 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     await expect(preview).toContainText("A relação e os comprovantes seguem anexos.");
     await owner.getByRole("checkbox", { name: /Conferi o ofício/ }).check();
     await owner.getByRole("button", { name: "Preparar para assinar" }).click();
-    await expect(owner.getByRole("status")).toContainText("Prestação preparada");
+    await expect(owner.getByRole("status").filter({ hasText: "Preparando ofício para assinatura" })).toBeVisible();
+    await expect(owner.getByRole("button", { name: "Assinar com senha" })).toHaveCount(0);
     expect(() => db.prepare("UPDATE expenses SET cents = 1 WHERE id = ?").run(expense)).toThrow("ACCOUNTING_CLOSED");
+    releasePreparation();
     await expect(owner.getByRole("button", { name: "Assinar com senha" })).toBeVisible({ timeout: 20000 });
+    await expect(owner.getByText("Preparando ofício para assinatura…")).toHaveCount(0);
     await expect(owner.getByRole("button", { name: "Assinar com certificado digital" })).toBeVisible();
     const conference = (await owner.getByRole("link", { name: "Conferir prestação completa (PDF)" }).getAttribute("href"))!;
     const complete = await owner.request.get(conference);
@@ -330,6 +336,7 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     await owner.close();
     await guest.close();
   } finally {
+    releasePreparation();
     db.close();
     server.close();
   }
