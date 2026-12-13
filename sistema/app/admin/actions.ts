@@ -81,16 +81,18 @@ export async function updateMunicipalAuthorization(id: number, _previous: Entity
   const admin = await requireAdmin();
   const year = z.coerce.number().int().min(1900).max(2100).safeParse(form.get("year"));
   const address = z.string().trim().max(2048).safeParse(form.get("url"));
+  const title = z.string().trim().max(120).safeParse(form.get("title") ?? "");
+  if (!title.success) return { message: "Use até 120 caracteres no título do documento.", error: true };
   const url = address.success ? URL.parse(address.data) : null;
   if (!year.success || !url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
     return { message: "Informe o exercício e um endereço válido que comece com http:// ou https://.", error: true };
   }
-  if (!Number.isSafeInteger(id) || id < 1 || !saveMunicipalAuthorization(id, year.data, url.href, admin.id)) {
+  if (!Number.isSafeInteger(id) || id < 1 || !saveMunicipalAuthorization(id, year.data, url.href, title.data || null, admin.id)) {
     return { message: "Entidade indisponível.", error: true };
   }
   revalidatePath("/admin");
   revalidatePath("/");
-  return { message: "Link autorizativo atualizado.", error: false };
+  return { message: "Documento atualizado.", error: false };
 }
 
 export async function createMember(_previous: MemberResult, form: FormData): Promise<MemberResult> {

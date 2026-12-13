@@ -36,17 +36,19 @@ export function MunicipalAuthorizationForm({ id, authorizations, currentYear }: 
   const [result, action, pending] = useActionState(updateMunicipalAuthorization.bind(null, id), null);
   const [year, setYear] = useState(String(currentYear));
   const [edited, setEdited] = useState<string | undefined>();
-  const stored = authorizations.find(row => String(row.year) === year)?.url ?? "";
+  const stored = authorizations.find(row => String(row.year) === year);
 
   return <form action={action} className="municipal-transfer-form">
     <fieldset className="form-section">
-      <legend>Lei ou edital autorizativo</legend>
-      <label>Exercício do ato<input type="number" name="year" min={1900} max={2100} required value={year}
+      <legend>Base legal e origem do recurso</legend>
+      <label>Exercício do documento<input type="number" name="year" min={1900} max={2100} required value={year}
         onChange={event => { setYear(event.target.value); setEdited(undefined); }} /></label>
-      <label className="wide">Link da lei ou do edital<input type="url" name="url" required maxLength={2048}
-        placeholder="https://" value={edited ?? stored} onChange={event => setEdited(event.target.value)} /></label>
+      <label className="wide">Título do documento<input key={year} name="title" maxLength={120}
+        defaultValue={stored?.title ?? ""} /></label>
+      <label className="wide">Link do documento<input type="url" name="url" required maxLength={2048}
+        placeholder="https://" value={edited ?? stored?.url ?? ""} onChange={event => setEdited(event.target.value)} /></label>
       {result && <p className="notice wide" role={result.error ? "alert" : "status"}>{result.message}</p>}
-      <div className="wide"><button disabled={pending}>{pending ? "Salvando…" : "Salvar link autorizativo"}</button></div>
+      <div className="wide"><button disabled={pending}>{pending ? "Salvando…" : "Salvar documento"}</button></div>
     </fieldset>
   </form>;
 }

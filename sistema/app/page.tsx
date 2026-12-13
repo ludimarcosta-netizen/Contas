@@ -79,9 +79,9 @@ export default async function Portal({ searchParams }: PageProps<"/">) {
       {transfer ? <strong>{money(transfer.cents)}</strong>
         : <p>{year ? "Valor não informado" : "Selecione um exercício"}</p>}
       <div className="municipal-authorization">
-        <h3>Lei ou edital autorizativo</h3>
+        <h3>Base legal e origem do recurso</h3>
         {authorization
-          ? <a href={authorization.url} target="_blank" rel="noopener noreferrer">Consultar lei ou edital</a>
+          ? <a href={authorization.url} target="_blank" rel="noopener noreferrer">{authorization.title ?? "Consultar documento"}</a>
           : <p>{year ? "Link não informado" : "Selecione um exercício"}</p>}
       </div>
     </section>

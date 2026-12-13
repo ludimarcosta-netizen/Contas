@@ -81,13 +81,14 @@ test("administrador cria entidade e vincula responsável com acesso restrito", a
   await dialog.getByLabel("Valor anual").fill("120.000,50");
   await dialog.getByRole("button", { name: "Salvar repasse" }).click();
   await expect(dialog.getByText("Valor repassado atualizado.")).toBeVisible();
-  await dialog.getByLabel("Exercício do ato").fill("2025");
-  await dialog.getByLabel("Link da lei ou do edital").fill("javascript:alert(1)");
-  await dialog.getByRole("button", { name: "Salvar link autorizativo" }).click();
+  await dialog.getByLabel("Exercício do documento").fill("2025");
+  await dialog.getByLabel("Link do documento").fill("javascript:alert(1)");
+  await dialog.getByRole("button", { name: "Salvar documento" }).click();
   await expect(dialog.getByRole("alert")).toContainText("endereço válido");
-  await dialog.getByLabel("Link da lei ou do edital").fill("https://example.test/lei");
-  await dialog.getByRole("button", { name: "Salvar link autorizativo" }).click();
-  await expect(dialog.getByText("Link autorizativo atualizado.")).toBeVisible();
+  await dialog.getByLabel("Título do documento").fill("Emenda impositiva municipal");
+  await dialog.getByLabel("Link do documento").fill("https://example.test/lei");
+  await dialog.getByRole("button", { name: "Salvar documento" }).click();
+  await expect(dialog.getByText("Documento atualizado.")).toBeVisible();
 
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGMMtvrLwMDAxAAGABH4AY6mtO3aAAAAAElFTkSuQmCC", "base64");
   const logoPicker = dialog.getByLabel("Arquivo da logo");
@@ -107,7 +108,8 @@ test("administrador cria entidade e vincula responsável com acesso restrito", a
   await expect(visitor.getByLabel("Mês")).toHaveValue("");
   await expect(visitor.getByRole("heading", { name: "Valor Repassado pelo Município" })).toBeVisible();
   await expect(visitor.getByText(/R\$\s*120\.000,50/)).toBeVisible();
-  await expect(visitor.getByRole("link", { name: "Consultar lei ou edital" })).toHaveAttribute("href", "https://example.test/lei");
+  await expect(visitor.getByRole("heading", { name: "Base legal e origem do recurso" })).toBeVisible();
+  await expect(visitor.getByRole("link", { name: "Emenda impositiva municipal" })).toHaveAttribute("href", "https://example.test/lei");
   const logo = visitor.locator(".entity-heading img");
   await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   const optimizedUrl = new URL((await logo.getAttribute("src"))!, visitor.url());
@@ -127,7 +129,7 @@ test("administrador cria entidade e vincula responsável com acesso restrito", a
   const refreshed = new URL((await logo.getAttribute("src"))!, visitor.url()).searchParams.get("url")!;
   expect(refreshed).not.toBe(originalUrl);
   expect(await (await visitor.request.get(refreshed)).body()).toEqual(replacement);
-  await expect(member.getByRole("button", { name: "Salvar link autorizativo" })).toHaveCount(0);
+  await expect(member.getByRole("button", { name: "Salvar documento" })).toHaveCount(0);
 
   await dialog.getByRole("button", { name: "Redefinir senha" }).click();
   await dialog.getByRole("checkbox", { name: /Confirmo/ }).check();
