@@ -1,9 +1,11 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { changeMember, registerEntity, registerMember, renameEntity, resetMemberPassword } from "../../lib/admin";
 import { requireAdmin } from "../../lib/auth";
+import { tramitaRequest } from "../../lib/tramita";
 import { saveMunicipalAuthorization, saveMunicipalTransfer } from "../../lib/transfers";
 
 const displayName = z.string().trim().min(2).max(160).transform(value => value.normalize("NFC").replace(/\s+/g, " "));
@@ -35,6 +37,23 @@ export async function updateEntity(id: number, _previous: EntityUpdate, form: Fo
 }
 
 type MemberResult = { error?: string; password?: string; message?: string };
+
+async function resolveMemberSigner(form: FormData) {
+  const cpf = String(form.get("signerCpf") ?? "").trim().replace(/[.-]/g, "");
+  const unlink = form.get("unlinkSigner") === "on";
+  if (!cpf) return unlink ? null : undefined;
+  if (unlink) throw new Error("Escolha entre remover o vínculo ou informar outro CPF.");
+  if (!/^\d{11}$/.test(cpf)) throw new Error("Informe um CPF com 11 dígitos.");
+  let response: Response;
+  try { response = await tramitaRequest("/assinatura/elegibilidade", randomUUID(), { cpf }); }
+  catch { throw new Error("Não foi possível consultar o Tramita."); }
+  if (response.status >= 500) throw new Error("Não foi possível consultar o Tramita.");
+  if (response.status === 400) throw new Error("Informe um CPF válido.");
+  if (!response.ok) throw new Error("CPF sem conta pessoal com identidade conferida no Tramita.");
+  const result = z.object({ signer: z.uuid() }).safeParse(await response.json().catch(() => null));
+  if (!result.success) throw new Error("Não foi possível confirmar a conta pessoal no Tramita.");
+  return result.data.signer;
+}
 
 const municipalTransferInput = z.object({
   year: z.coerce.number().int().min(1900).max(2100),
@@ -85,7 +104,10 @@ export async function createMember(_previous: MemberResult, form: FormData): Pro
   if (!input.success) return { error: "Confira a entidade, o nome e o e-mail do responsável." };
 
   const { entity, name, email, position } = input.data;
-  const password = registerMember(entity, name, email, admin.id, position || null);
+  let signer;
+  try { signer = await resolveMemberSigner(form); }
+  catch (error) { return { error: (error as Error).message }; }
+  const password = registerMember(entity, name, email, admin.id, position || null, signer ?? null);
   if (!password) return { error: "O e-mail já está em uso ou a entidade não está disponível." };
   revalidatePath("/admin");
   return { password };
@@ -105,7 +127,10 @@ export async function updateMember(entity: number, id: number, _: MemberResult, 
     email: String(form.get("email") ?? "").trim().toLowerCase(),
   });
   if (!input.success) return { error: "Confira o nome, o e-mail e o cargo do responsável." };
-  const result = changeMember(entity, id, input.data.name, input.data.email, admin.id, input.data.position || null);
+  let signer;
+  try { signer = await resolveMemberSigner(form); }
+  catch (error) { return { error: (error as Error).message }; }
+  const result = changeMember(entity, id, input.data.name, input.data.email, admin.id, input.data.position || null, signer);
   if (!result.error) revalidatePath("/admin");
   return result;
 }

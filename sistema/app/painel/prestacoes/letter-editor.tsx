@@ -62,7 +62,7 @@ export function LetterEditor({ id, children }: { id: number; children: ReactNode
         {content.date && <p>{content.date}</p>}
         {content.recipient && <p>{content.recipient}</p>}
         {content.subject && <p><strong>{content.subject}</strong></p>}
-        <p className="letter-body">{content.introduction}</p>
+        <p className="letter-body letter-introduction">{content.introduction}</p>
         {content.details && <p className="letter-body">{content.details}</p>}
         {content.total && <p><strong>{content.total}</strong></p>}
         <div className="letter-closing">

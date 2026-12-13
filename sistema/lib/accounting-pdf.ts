@@ -1,4 +1,7 @@
-import { PageSizes, PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage } from "pdf-lib";
+import {
+  PageSizes, PDFDocument, StandardFonts, beginText, endText, moveText, popGraphicsState, pushGraphicsState,
+  rgb, setFillingColor, setFontAndSize, setWordSpacing, showText, type PDFFont, type PDFImage,
+} from "pdf-lib";
 import sharp from "sharp";
 import { formatDate, money } from "../app/format";
 import { letterContent, type LetterContent } from "./letter-content";
@@ -42,7 +45,7 @@ function wrap(text: string, font: PDFFont, size: number, maxWidth: number) {
   });
 }
 
-export async function buildAccountingPdf(data: Letter) {
+export async function buildAccountingFiles(data: Letter) {
   const pdf = await PDFDocument.create();
   pdf.setTitle("Ofício e relação de despesas — Prestação de contas");
   pdf.setAuthor(data.company.name);
@@ -89,12 +92,23 @@ export async function buildAccountingPdf(data: Letter) {
   }
   function newPage() { page = pdf.addPage(PageSizes.A4); stationery(); }
 
-  function paragraph(text: string, font = regular, size = 11, color = ink) {
+  function paragraph(text: string, font = regular, size = 11, color = ink, justify = false) {
     if (!text) return;
-    for (const item of wrap(text, font, size, width)) {
-      if (y < footerTop + 15) newPage();
-      page.drawText(item, { x: margin, y, size, font, color });
-      y -= size + 5;
+    for (const block of text.split(/\r?\n/)) {
+      const lines = wrap(block, font, size, width);
+      for (const [index, item] of lines.entries()) {
+        if (y < footerTop + 15) newPage();
+        const gaps = item.split(" ").length - 1;
+        if (justify && index < lines.length - 1 && gaps) {
+          const spacing = Math.max(0, width - font.widthOfTextAtSize(item, size)) / gaps;
+          const fontKey = page.node.newFontDictionary(font.name, font.ref);
+          page.pushOperators(pushGraphicsState(), beginText(), setFillingColor(color), setFontAndSize(fontKey, size),
+            setWordSpacing(spacing), moveText(margin, y), showText(font.encodeText(item)), endText(), popGraphicsState());
+        } else {
+          page.drawText(item, { x: margin, y, size, font, color });
+        }
+        y -= size + 5;
+      }
     }
     y -= 6;
   }
@@ -106,7 +120,7 @@ export async function buildAccountingPdf(data: Letter) {
   paragraph(content.date);
   paragraph(content.recipient);
   paragraph(content.subject, bold);
-  paragraph(content.introduction);
+  paragraph(content.introduction, regular, 11, ink, true);
   paragraph(content.details);
   paragraph(content.total, bold);
   if (y < footerTop + 112) newPage();
@@ -129,6 +143,7 @@ export async function buildAccountingPdf(data: Letter) {
     y -= 23;
   }
 
+  const letterPages = pdf.getPageCount();
   newPage();
   header();
   for (const [index, expense] of data.expenses.entries()) {
@@ -151,12 +166,21 @@ export async function buildAccountingPdf(data: Letter) {
   page.drawText(totalText, { x: margin + width - 7 - bold.widthOfTextAtSize(totalText, 10), y, font: bold, size: 10, color: navy });
 
   const pages = pdf.getPages();
-  pages.forEach((item, index) => {
-    const text = `Página ${index + 1} de ${pages.length}`;
+  const sections = [pages.slice(0, letterPages), pages.slice(letterPages)];
+  for (const section of sections) section.forEach((item, index) => {
+    const text = `Página ${index + 1} de ${section.length}`;
     item.drawLine({ start: { x: margin, y: footerTop }, end: { x: margin + width, y: footerTop }, thickness: .5, color: line });
     footerLines.forEach((value, row) => item.drawText(value, { x: margin, y: footerTop - 12 - row * 10,
       size: 8, font: regular, color: muted }));
     item.drawText(text, { x: margin + width - regular.widthOfTextAtSize(text, 8), y: 31, size: 8, font: regular, color: muted });
   });
-  return pdf.save();
+  async function section(start: number, count: number) {
+    const result = await PDFDocument.create();
+    result.setAuthor(data.company.name);
+    const selected = await result.copyPages(pdf, Array.from({ length: count }, (_, i) => start + i));
+    for (const page of selected) result.addPage(page);
+    return result.save();
+  }
+  const [letter, relation] = await Promise.all([section(0, letterPages), section(letterPages, pages.length - letterPages)]);
+  return { letter, relation };
 }

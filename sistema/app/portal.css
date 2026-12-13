@@ -105,6 +105,7 @@ body:has(.entity-dialog[open]) { overflow: hidden; }
 .letter-heading img { object-fit: contain; }
 .letter-heading p { margin: .18rem 0; font-size: .875rem; }
 .letter-body { white-space: pre-wrap; }
+.letter-introduction { text-align: justify; text-align-last: start; }
 .letter-fields { display: grid; gap: .8rem; margin-block: 1rem; }
 .letter-closing { margin-top: 1.5rem; }
 .letter-page-footer { margin-top: 1.5rem; padding-top: .65rem; border-top: 1px solid #dce3ea; font-size: .875rem; color: #52616f; }
@@ -231,6 +232,12 @@ body:has(.pdf-dialog[open]) { overflow: hidden; }
 .accounting-report summary { cursor: pointer; font-weight: 700; }
 .accounting-expenses { list-style: none; padding: 0; }
 .accounting-expenses li { border-top: 1px solid #e1e7ee; padding-block: 12px; overflow-wrap: anywhere; }
+.accounting-document-links { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin-block: .4rem; }
+.signature-panel { margin-top: 1rem; border: 1px solid var(--line); border-radius: var(--control-radius); padding: 1rem; background: var(--background); }
+.signature-panel h3 { color: var(--deep); font-weight: 700; }
+.signature-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.signature-panel > p { margin-top: .6rem; }
+.signature-panel > p:has(+ button) { margin: 0 0 .6rem; }
 
 .recent-list-header, .recent-pagination { display: flex; align-items: center; gap: .5rem; }
 .recent-list-header { justify-content: space-between; flex-wrap: wrap; }

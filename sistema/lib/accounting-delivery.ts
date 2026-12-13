@@ -1,7 +1,9 @@
 import { tramitaRequest } from "./tramita";
-import { zipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 import { z } from "zod";
-import { buildAccountingPdf } from "./accounting-pdf";
+import { buildAccountingFiles } from "./accounting-pdf";
+import { accountingDocuments, appendOriginalDocuments } from "./accounting-documents";
+import { accountingBundleLimit, assembleAccountingPdf } from "./accounting-bundle";
 import { randomUUID } from "node:crypto";
 import { accountingPeriod } from "../app/format";
 import { database } from "./database.mjs";
@@ -14,10 +16,16 @@ type Snapshot = {
   account: string; entity: string; representative: string; year: number; month: number; endMonth?: number;
   position?: string | null; accumulated?: number; letterText?: string;
   content?: LetterContent; stationery?: Stationery | null;
+  signature?: { signer: string; event: string };
+  deliveryFormat?: "pdf";
   object: string; agreement: string; transfer: number | null; authorization: string | null;
   expenses: ReportExpense[];
 };
-type Job = { id: number; entity_id: number; event_id: string; payload: string; archive: Uint8Array | null };
+type Job = { id: number; entity_id: number; event_id: string; payload: string; archive: Uint8Array | null;
+  signature_id: string | null; signature_verification: string | null; submission_pdf: Uint8Array | null };
+const letterName = "oficio.pdf";
+const legacyLetterName = "oficio-e-relacao-de-despesas.pdf";
+const isLetter = (name: string) => name === letterName || name === legacyLetterName;
 
 const companySchema = z.object({
   name: z.string().min(1), cnpj: z.string().regex(/^\d{14}$/),
@@ -66,14 +74,12 @@ async function deliver(job: Job) {
   let archive = job.archive;
   if (!archive) {
     const company = await accountingCompany(snapshot.account);
-    const row = db.prepare("SELECT closed_at, supporting_pdf FROM accounting_reports WHERE id = ?").get(job.id) as
-      { closed_at: string; supporting_pdf: Uint8Array | null };
-    const rows = db.prepare(`SELECT x.id, x.issued, x.pdf, p.pdf AS receipt FROM expenses x
-      JOIN accounting_receipts p ON p.expense_id = x.id WHERE x.entity_id = ? AND x.year = ?
-      AND x.month BETWEEN ? AND ? AND x.status = 'published' ORDER BY x.id`).all(job.entity_id, snapshot.year, snapshot.month, endMonth) as
-      { id: number; issued: string; pdf: Uint8Array; receipt: Uint8Array }[];
+    const row = db.prepare("SELECT closed_at, supporting_pdf, bank_statement FROM accounting_reports WHERE id = ?").get(job.id) as
+      { closed_at: string; supporting_pdf: Uint8Array | null; bank_statement: Uint8Array | null };
+    if (snapshot.deliveryFormat === "pdf" && !row.bank_statement) throw new Error("extrato");
+    const rows = accountingDocuments(job.entity_id, snapshot.year, snapshot.month, endMonth);
     const issuedById = new Map(rows.map(item => [item.id, item.issued]));
-    const letter = await buildAccountingPdf({
+    const { letter, relation } = await buildAccountingFiles({
       company, logo: entityLogo(job.entity_id)?.content,
       representative: snapshot.representative, position: snapshot.position, accumulated: snapshot.accumulated, period: month, date: row.closed_at.slice(0, 10),
       object: snapshot.object, agreement: snapshot.agreement, authorization: snapshot.authorization,
@@ -85,25 +91,63 @@ async function deliver(job: Job) {
         return { ...item, issued };
       }),
     });
-    const files: Record<string, Uint8Array> = { "oficio-e-relacao-de-despesas.pdf": letter };
-    if (row.supporting_pdf) files["documentacao-complementar.pdf"] = row.supporting_pdf;
-    for (const item of rows) {
-      files[`despesas/${item.id}-documento.pdf`] = item.pdf;
-      files[`despesas/${item.id}-comprovante-bancario.pdf`] = item.receipt;
-    }
-    const attachments = db.prepare(`SELECT id, expense_id, name, content FROM expense_attachments
-      WHERE expense_id IN (SELECT value FROM json_each(?)) ORDER BY expense_id,id`).all(JSON.stringify(rows.map(item => item.id))) as
-      { id: number; expense_id: number; name: string; content: Uint8Array }[];
-    for (const file of attachments) {
-      files[`despesas/${file.expense_id}/anexos/${file.id}-${file.name.replace(/[\\/]/g, "_")}`] = file.content;
-    }
+    const files: Record<string, Uint8Array> = { [letterName]: letter, "relacao-de-despesas.pdf": relation };
+    if (row.bank_statement) files["extrato-bancario.pdf"] = row.bank_statement;
+    appendOriginalDocuments(files, rows, row.supporting_pdf);
     archive = zipSync(files, { level: 0 });
-    db.prepare("UPDATE accounting_reports SET letter = ?, archive = ? WHERE id = ?").run(letter, archive, job.id);
+    db.prepare("UPDATE accounting_reports SET letter = ?, expense_relation = ?, archive = ? WHERE id = ?").run(letter, relation, archive, job.id);
   }
 
+  if (snapshot.signature && !job.signature_verification) {
+    if (!job.signature_id) {
+      const unsigned = unzipSync(archive, { filter: file => isLetter(file.name) });
+      const pdf = unsigned[letterName] ?? unsigned[legacyLetterName];
+      if (!pdf) throw new Error("documentos");
+      const response = await tramitaRequest("/assinatura", snapshot.signature.event, {
+        account: snapshot.account, delivery: job.event_id, signer: snapshot.signature.signer,
+        letter: Buffer.from(pdf).toString("base64"),
+      });
+      if (!response.ok) throw new Error(`tramita-${response.status}`);
+      const result = z.object({ signature: z.uuid() }).safeParse(await response.json());
+      if (!result.success) throw new Error("tramita-response");
+      db.prepare("UPDATE accounting_reports SET signature_id = ?, attempts = 0, retry_at = unixepoch() + 20, error = NULL WHERE id = ?")
+        .run(result.data.signature, job.id);
+      return;
+    }
+    const response = await tramitaRequest("/assinatura/estado", randomUUID(), {
+      account: snapshot.account, delivery: job.event_id, signature: job.signature_id,
+    });
+    if (!response.ok) throw new Error(`tramita-${response.status}`);
+    const result = z.discriminatedUnion("status", [
+      z.object({ status: z.literal("PENDENTE") }),
+      z.object({ status: z.literal("ASSINADO"), letter: z.base64().max(5_000_000),
+        verification: z.string().regex(/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/) }),
+    ]).safeParse(await response.json());
+    if (!result.success) throw new Error("assinatura-indisponivel");
+    if (result.data.status === "PENDENTE") {
+      db.prepare("UPDATE accounting_reports SET attempts = 0, retry_at = unixepoch() + 20, error = NULL WHERE id = ?").run(job.id);
+      return;
+    }
+    const signed = Buffer.from(result.data.letter, "base64");
+    if (signed.subarray(0, 5).toString() !== "%PDF-") throw new Error("tramita-response");
+    const files = unzipSync(archive);
+    files[files[letterName] ? letterName : legacyLetterName] = signed;
+    archive = zipSync(files, { level: 0 });
+    db.prepare("UPDATE accounting_reports SET letter = ?, archive = ?, signature_verification = ? WHERE id = ?")
+      .run(signed, archive, result.data.verification, job.id);
+  }
+
+  let submission = job.submission_pdf;
+  if (snapshot.deliveryFormat === "pdf" && !submission) {
+    submission = await assembleAccountingPdf(unzipSync(archive), true);
+    if (submission.byteLength > accountingBundleLimit) throw new Error("pdf-grande");
+    db.prepare("UPDATE accounting_reports SET submission_pdf = ? WHERE id = ?").run(submission, job.id);
+  }
   const response = await tramitaRequest("/prestacoes", job.event_id, {
     account: snapshot.account, period: month, object: snapshot.object, agreement: snapshot.agreement,
-    authorization: snapshot.authorization, archive: Buffer.from(archive).toString("base64"),
+    authorization: snapshot.authorization,
+    ...(submission ? { pdf: Buffer.from(submission).toString("base64") } : { archive: Buffer.from(archive).toString("base64") }),
+    ...(job.signature_id && { signature: job.signature_id }),
   });
   if (!response.ok) throw new Error(`tramita-${response.status}`);
   const { protocol } = await response.json();
@@ -121,12 +165,12 @@ export async function processAccountingDelivery() {
     const job = db.prepare(`UPDATE accounting_reports SET attempts = attempts + 1, retry_at = unixepoch() + 300
       WHERE id = (SELECT id FROM accounting_reports WHERE closed_at IS NOT NULL AND protocol IS NULL
         AND delivered_externally = 0 AND payload IS NOT NULL AND retry_at <= unixepoch() AND attempts < 8 ORDER BY id LIMIT 1)
-      RETURNING id, entity_id, event_id, payload, archive`).get() as Job | undefined;
+      RETURNING id, entity_id, event_id, payload, archive, signature_id, signature_verification, submission_pdf`).get() as Job | undefined;
     if (!job) return;
     try {
       await deliver(job);
     } catch (error) {
-      const stage = error instanceof Error && /^(documentos|tramita-\d{3}|tramita-response|tramita-cadastro)$/.test(error.message)
+      const stage = error instanceof Error && /^(documentos|extrato|pdf-grande|tramita-\d{3}|tramita-response|tramita-cadastro|assinatura-indisponivel)$/.test(error.message)
         ? error.message : "indisponível";
       db.prepare("UPDATE accounting_reports SET error = ? WHERE id = ?").run(stage, job.id);
     }

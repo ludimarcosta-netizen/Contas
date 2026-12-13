@@ -19,8 +19,8 @@ export const expenseInput = z.object({
 
 export const maxPdfSize = 5 * 1024 * 1024;
 
-export async function readPdf(file: FormDataEntryValue | null) {
-  if (!(file instanceof File) || file.size < 16 || file.size > maxPdfSize) return;
+export async function readPdf(file: FormDataEntryValue | null, maxBytes = maxPdfSize) {
+  if (!(file instanceof File) || file.size < 16 || file.size > maxBytes) return;
   const bytes = Buffer.from(await file.arrayBuffer());
   if (!/^%PDF-\d\.\d(?:\r|\n)/.test(bytes.subarray(0, 12).toString("ascii"))) return;
   if (!/%%EOF\s*$/.test(bytes.subarray(-1024).toString("ascii"))) return;
@@ -144,11 +144,13 @@ export function invoicePdf(id: number, owner?: number) {
     AND (status = 'published' OR entity_id = ?)`).get(id, owner ?? null) as { pdf: Uint8Array } | undefined;
 }
 
-export function replaceExpensePdf(user: Actor, id: number, pdf: Buffer) {
+export function replaceExpensePdf(user: Actor, id: number, pdf: Buffer, report?: number) {
   return transaction(() => {
     const db = database();
-    const updated = db.prepare("UPDATE expenses SET pdf = ? WHERE id = ? AND entity_id = ? AND status <> 'withdrawn'")
-      .run(pdf, id, user.entity_id).changes;
+    const updated = db.prepare(`UPDATE expenses AS x SET pdf = ? WHERE id = ? AND entity_id = ? AND status <> 'withdrawn'
+      AND (? IS NULL OR EXISTS (SELECT 1 FROM accounting_reports r WHERE r.id = ? AND r.closed_at IS NULL
+        AND r.entity_id = x.entity_id AND r.year = x.year AND x.month BETWEEN r.month AND coalesce(r.end_month, r.month)))`)
+      .run(pdf, id, user.entity_id, report ?? null, report ?? null).changes;
     if (!updated) return false;
     db.prepare("INSERT INTO audit(expense_id,user_id,action) VALUES (?,?,'document_replaced')").run(id, user.id);
     return true;

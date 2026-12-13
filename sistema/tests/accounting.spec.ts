@@ -2,16 +2,21 @@ import { expect, test } from "@playwright/test";
 import { createHmac, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { unzipSync } from "fflate";
-import { PDFDocument } from "pdf-lib";
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from "pdf-lib";
 import { hashPassword } from "../lib/password.mjs";
 
 test("fecha novembro e dezembro juntos sem reenviar a competência histórica", async ({ page, browser }) => {
-  test.setTimeout(55_000);
+  test.setTimeout(75_000);
   const db = new DatabaseSync(process.env.DATA_FILE!);
   const account = randomUUID();
+  const signatureId = randomUUID();
+  const signerId = randomUUID();
+  const verification = "1234-ABCD-5678-EF00";
+  let signedLetter: Buffer;
+  let signed = false;
   const calls: { path: string; signature: string; expected: string; account?: string; period?: string }[] = [];
-  let receivedFiles: string[] = [];
+  const receivedFiles = new Map<string, Buffer>();
+  let submitted: Buffer = Buffer.alloc(0);
   let prompt = "";
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -23,15 +28,58 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     calls.push({ path: req.url!, signature: String(req.headers["x-integracao-assinatura"]), expected, account: data.account, period: data.period });
     res.setHeader("Content-Type", "application/json");
     if (req.url?.endsWith("/conta")) return res.end(JSON.stringify({ account, name: "Entidade Teste Competência", cnpj: "11222333000181", endereco: "Rua da Entidade", numero: "21", cidade: "Chapadão do Céu", uf: "GO", email: "contato@example.test", telefone: "(64) 3000-1234" }));
+    if (req.url?.endsWith("/assinatura/elegibilidade")) {
+      expect(data.cpf ?? data.id).toBe(data.cpf ? "52998224725" : signerId);
+      return res.end(JSON.stringify({ signer: signerId }));
+    }
+    if (req.url?.endsWith("/assinatura")) {
+      expect(data.signer).toBe(signerId);
+      const pdf = await PDFDocument.load(Buffer.from(data.letter, "base64"));
+      expect(pdf.getPageCount()).toBe(1);
+      pdf.addPage([600, 800]);
+      signedLetter = Buffer.from(await pdf.save());
+      return res.end(JSON.stringify({ signature: signatureId }));
+    }
+    if (req.url?.endsWith("/assinatura/estado")) {
+      expect(data.signature).toBe(signatureId);
+      return res.end(JSON.stringify(signed ? { status: "ASSINADO", letter: signedLetter.toString("base64"), verification } : { status: "PENDENTE" }));
+    }
+    if (req.url?.endsWith("/assinatura/operacao")) {
+      expect(data.signature).toBe(signatureId);
+      expect(data.signer).toBe(signerId);
+      expect(data.method).toBe("simple");
+      if (data.password !== "Senha-ficticia-Tramita") {
+        res.statusCode = 401;
+        return res.end("{}");
+      }
+      signed = true;
+      return res.end(JSON.stringify({ signed: true }));
+    }
     if (req.url === "/api/chat") {
       prompt = data.messages[0].content;
       return res.end(JSON.stringify({ message: { content: "Encaminhamos a prestação de contas, acompanhada dos documentos anexos." } }));
     }
-    const files = unzipSync(Buffer.from(data.archive, "base64"));
-    receivedFiles = Object.keys(files);
-    expect((await PDFDocument.load(files["oficio-e-relacao-de-despesas.pdf"])).getPageCount()).toBeGreaterThanOrEqual(2);
-    const original = Object.entries(files).find(([name]) => name.endsWith("-interno-revisado.txt"));
-    expect(Buffer.from(original?.[1] ?? []).toString()).toBe("anexo revisado");
+    expect(data.archive).toBeUndefined();
+    expect(data.signature).toBe(signatureId);
+    submitted = Buffer.from(data.pdf, "base64");
+    const document = await PDFDocument.load(submitted);
+    expect(document.getPageCount()).toBe(10);
+    expect(document.getPage(1).getWidth()).toBe(600);
+    expect(document.getPage(3).getWidth()).toBe(620);
+    const names = document.catalog.lookup(PDFName.of("Names"), PDFDict)
+      .lookup(PDFName.of("EmbeddedFiles"), PDFDict).lookup(PDFName.of("Names"), PDFArray);
+    for (let index = 0; index < names.size(); index += 2) {
+      const filename = names.lookup(index);
+      if (!(filename instanceof PDFHexString || filename instanceof PDFString)) throw new Error("Nome de anexo inválido");
+      const name = filename.decodeText();
+      const spec = names.lookup(index + 1, PDFDict).lookup(PDFName.of("EF"), PDFDict);
+      const stream = document.context.lookup(spec.get(PDFName.of("F")));
+      expect(stream).toBeInstanceOf(PDFRawStream);
+      receivedFiles.set(name, Buffer.from(decodePDFRawStream(stream as PDFRawStream).decode()));
+    }
+    expect(receivedFiles.get("oficio.pdf")).toEqual(signedLetter);
+    const original = [...receivedFiles].find(([name]) => name.endsWith("-interno-revisado.txt"));
+    expect(original?.[1].toString()).toBe("anexo revisado");
     return res.end(JSON.stringify({ protocol: "00042/2026" }));
   });
   await new Promise<void>(resolve => server.listen(3107, "127.0.0.1", resolve));
@@ -65,7 +113,13 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     await page.getByRole("textbox", { name: "Conta de pessoa jurídica no Tramita" }).fill("11.222.333/0001-81");
     await page.getByRole("button", { name: "Vincular pelo CNPJ" }).click();
     await expect(page.getByText("Conta do Tramita vinculada.")).toBeVisible();
-    db.prepare("UPDATE users SET position = ? WHERE id = ?").run("Presidente", actor);
+    await page.reload();
+    await page.locator("summary").filter({ hasText: "Entidade Teste Competência" }).click();
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    await page.getByLabel("Cargo na entidade", { exact: true }).last().fill("Presidente");
+    await page.getByLabel("CPF para vínculo de assinatura no Tramita").last().fill("529.982.247-25");
+    await page.getByRole("button", { name: "Salvar responsável" }).click();
+    await expect(page.getByText("Dados do responsável atualizados.")).toBeVisible();
 
     const owner = await browser.newPage();
     await login(owner, "competencia@example.test");
@@ -90,7 +144,7 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     await owner.getByRole("link", { name: "Prestações de contas" }).click();
     const history = owner.locator("details").filter({ has: owner.getByText("Outubro de 2026 · Fechada e entregue à Prefeitura", { exact: true }) });
     await history.locator("summary").click();
-    expect(await history.getByRole("button", { name: "Encerrar e protocolar" }).count()).toBe(0);
+    expect(await history.getByRole("button", { name: "Preparar para assinar" }).count()).toBe(0);
     expect(await history.getByLabel("Comprovante bancário (PDF)").count()).toBe(0);
     await expect(owner.getByLabel("Competência inicial")).toHaveValue("2026-11");
     await expect(owner.getByLabel("Objeto do convênio")).toHaveValue("Projeto anterior");
@@ -129,7 +183,7 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     await launch.locator(":scope > summary").click();
     await launch.getByLabel("Recibo ou comprovante bancário").setInputFiles({ name: "recibo.pdf", mimeType: "application/pdf", buffer: bytes });
     await launch.getByRole("button", { name: "Salvar recibo" }).click();
-    await expect(launch.getByRole("link", { name: "Baixar recibo ou comprovante bancário" })).toBeVisible();
+    await expect(launch.getByRole("link", { name: "Visualizar recibo ou comprovante bancário (PDF)" })).toBeVisible();
     await launch.getByLabel("Adicionar anexos").setInputFiles({ name: "interno-depois.txt", mimeType: "text/plain", buffer: Buffer.from("anexo posterior") });
     await launch.getByRole("button", { name: "Salvar anexos" }).click();
     await expect(launch.getByRole("link", { name: "observacoes.txt" })).toBeVisible();
@@ -145,30 +199,61 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     expect(await (await owner.request.get(privateUrl)).text()).toBe("anexo revisado");
     await owner.getByRole("link", { name: "Prestações de contas" }).click();
     await expect(owner.getByText("Novembro a dezembro de 2026 · Aberta", { exact: true })).toBeVisible();
+    const decemberRow = owner.locator(".accounting-expenses li").filter({ hasText: "Documento 124" });
+    await decemberRow.getByRole("link", { name: "Visualizar nota fiscal (PDF)" }).click();
+    await expect(owner.getByRole("dialog", { name: "Visualizar nota fiscal (PDF)" }).locator("iframe"))
+      .toHaveAttribute("src", `/notas/${december.id}?visualizar=1`);
+    await owner.getByRole("button", { name: "Fechar", exact: true }).click();
+    await decemberRow.getByRole("link", { name: "Visualizar comprovante bancário (PDF)" }).click();
+    const receiptDialog = owner.getByRole("dialog", { name: "Visualizar comprovante bancário (PDF)" });
+    const receiptPreview = `/painel/prestacoes/arquivos/${december.id}?tipo=comprovante&visualizar=1`;
+    await expect(receiptDialog.locator("iframe")).toHaveAttribute("src", receiptPreview);
+    expect((await owner.request.get(receiptPreview)).headers()["content-disposition"]).toMatch(/^inline/);
+    await receiptDialog.getByRole("button", { name: "Fechar" }).click();
+    const replacement = await PDFDocument.create();
+    replacement.addPage();
+    replacement.addPage();
+    const replacementBytes = Buffer.from(await replacement.save());
+    await decemberRow.getByText("Substituir nota fiscal do lançamento").click();
+    await decemberRow.getByLabel("Novo documento").setInputFiles({ name: "nota-revisada.pdf", mimeType: "application/pdf", buffer: replacementBytes });
+    await decemberRow.getByRole("button", { name: "Salvar novo documento" }).click();
+    await expect(owner.getByRole("status")).toContainText("Documento substituído.");
+    await expect(owner.getByRole("button", { name: "Revisar ofício" })).toBeDisabled();
+    await expect(owner.getByText("Anexe o extrato bancário completo do período para revisar o ofício.")).toBeVisible();
+    await expect(owner.getByRole("article", { name: "Prévia do ofício" })).toHaveCount(0);
+    expect(prompt).toBe("");
+    const statement = await PDFDocument.create();
+    statement.addPage([620, 800]);
+    const statementBytes = Buffer.from(await statement.save());
+    await owner.getByLabel(/Extrato bancário completo do período/).setInputFiles({ name: "extrato.pdf", mimeType: "application/pdf", buffer: statementBytes });
+    await owner.getByRole("button", { name: "Enviar extrato" }).click();
+    await expect(owner.getByRole("status")).toContainText("Extrato bancário salvo");
     await owner.getByRole("button", { name: "Revisar ofício" }).click();
     await owner.getByRole("checkbox", { name: /Conferi o ofício/ }).check();
-    await owner.getByRole("button", { name: "Encerrar e protocolar" }).click();
+    await owner.getByRole("button", { name: "Preparar para assinar" }).click();
     await expect(owner.getByRole("status")).toContainText("Há rascunhos para publicar");
 
     for (const invoice of ["123"]) {
       const row = owner.locator(".accounting-expenses li").filter({ hasText: `Documento ${invoice}` });
       await row.getByLabel("Comprovante bancário (PDF)").setInputFiles({ name: "banco.pdf", mimeType: "application/pdf", buffer: bytes });
       await row.getByRole("button", { name: "Enviar comprovante" }).click();
-      await expect(row.getByRole("link", { name: "Baixar comprovante" })).toBeVisible();
+      await expect(row.getByRole("link", { name: "Visualizar comprovante bancário (PDF)" })).toBeVisible();
     }
-    const url = (await owner.getByRole("link", { name: "Baixar comprovante" }).first().getAttribute("href"))!;
+    const url = (await owner.getByRole("link", { name: "Visualizar comprovante bancário (PDF)" }).first().getAttribute("href"))!;
     expect((await owner.request.get(url)).status()).toBe(200);    const guest = await browser.newPage();
     await guest.goto(`/?entidade=${entity}`);
     expect((await guest.request.get(url)).status()).toBe(404);
+    expect((await guest.request.get(receiptPreview)).status()).toBe(404);
+    expect(await (await guest.request.get(`/notas/${december.id}`)).body()).toEqual(replacementBytes);
     expect((await guest.request.get(privateUrl)).status()).toBe(404);
     expect((await page.request.get(privateUrl)).status()).toBe(404);
     expect(await guest.getByText("interno.txt", { exact: true }).count()).toBe(0);
     expect((await page.request.get(url)).status()).toBe(404);
-    expect(await guest.getByRole("link", { name: "Baixar comprovante" }).count()).toBe(0);
+    expect(await guest.getByRole("link", { name: "Visualizar comprovante bancário (PDF)" }).count()).toBe(0);
 
     await owner.getByRole("button", { name: "Revisar ofício" }).click();
     await owner.getByRole("checkbox", { name: /Conferi o ofício/ }).check();
-    await owner.getByRole("button", { name: "Encerrar e protocolar" }).click();
+    await owner.getByRole("button", { name: "Preparar para assinar" }).click();
     await expect(owner.getByRole("status")).toContainText("Os comprovantes já estão anexados");
     await owner.getByRole("link", { name: "Revisar e publicar lançamento" }).click();
     const legacy = owner.locator(`#lancamento-${expense}`);
@@ -178,9 +263,12 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     await expect(owner.getByRole("status")).toContainText("Despesa publicada.");
     await owner.getByRole("link", { name: "Prestações de contas" }).click();
     await expect(owner.getByText("Publicação em dia · Todos os comprovantes anexados")).toBeVisible();
+    const statementUrl = (await owner.getByRole("link", { name: "Visualizar extrato bancário (PDF)" }).getAttribute("href"))!;
+    expect((await guest.request.get(statementUrl)).status()).toBe(404);
     await owner.getByRole("button", { name: "Revisar ofício" }).click();
     const preview = owner.getByRole("article", { name: "Prévia do ofício" });
     await expect(preview).toContainText("Encaminhamos a prestação");
+    await expect(preview.getByText(/Encaminhamos a prestação/)).toHaveCSS("text-align", "justify");
     await expect(preview).toContainText("Presidente");
     await expect(preview).toContainText("11.222.333/0001-81");
     await expect(preview).toContainText("Secretaria da associação");
@@ -193,13 +281,30 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     await owner.getByRole("button", { name: "Concluir edição" }).click();
     await expect(preview).toContainText("A relação e os comprovantes seguem anexos.");
     await owner.getByRole("checkbox", { name: /Conferi o ofício/ }).check();
-    await owner.getByRole("button", { name: "Encerrar e protocolar" }).click();
-    await expect(owner.getByRole("status")).toContainText("Prestação encerrada");
+    await owner.getByRole("button", { name: "Preparar para assinar" }).click();
+    await expect(owner.getByRole("status")).toContainText("Prestação preparada");
     expect(() => db.prepare("UPDATE expenses SET cents = 1 WHERE id = ?").run(expense)).toThrow("ACCOUNTING_CLOSED");
+    await expect(owner.getByRole("button", { name: "Assinar com senha" })).toBeVisible({ timeout: 20000 });
+    await expect(owner.getByRole("button", { name: "Assinar com certificado digital" })).toBeVisible();
+    const conference = (await owner.getByRole("link", { name: "Conferir prestação completa (PDF)" }).getAttribute("href"))!;
+    const complete = await owner.request.get(conference);
+    expect(complete.status()).toBe(200);
+    expect((await PDFDocument.load(await complete.body())).getPageCount()).toBe(9);
+    expect((await guest.request.get(conference)).status()).toBe(404);
+    expect(calls.some(call => call.path.endsWith("/prestacoes"))).toBe(false);
+    await owner.getByLabel("Senha da conta pessoal no Tramita").fill("incorreta");
+    await owner.getByRole("button", { name: "Assinar com senha" }).click();
+    await expect(owner.getByRole("region", { name: "Assinatura do ofício" }).getByRole("alert")).toContainText("Confira a senha");
+    await owner.getByLabel("Senha da conta pessoal no Tramita").fill("Senha-ficticia-Tramita");
+    await owner.getByRole("button", { name: "Assinar com senha" }).click();
+    await expect(owner).toHaveURL(/\/painel\/prestacoes/);
     await expect.poll(async () => {
       await owner.reload();
       return await owner.getByText("Protocolo 00042/2026").count();
     }, { timeout: 22_000 }).toBe(1);
+    await owner.getByText("Novembro a dezembro de 2026 · Protocolo 00042/2026", { exact: true }).click();
+    await expect(owner.getByRole("link", { name: "Verificar assinatura no Tramita" }))
+      .toHaveAttribute("href", `http://127.0.0.1:3200/verificacao/${verification}`);
     const snapshot = db.prepare("SELECT payload FROM accounting_reports WHERE entity_id = ? AND month = 11").get(entity) as { payload: string };
     const data = JSON.parse(snapshot.payload);
     expect(data).toMatchObject({
@@ -210,10 +315,13 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     expect(data.content.introduction.replaceAll("\r\n", "\n")).toBe(revised);
     expect(prompt).toContain("documentos seguem anexos");
     expect(prompt).not.toMatch(/Janeiro|2026/);
-    expect(receivedFiles).toContain(`despesas/${expense}-comprovante-bancario.pdf`);
-    expect(receivedFiles).toContain(`despesas/${december.id}-comprovante-bancario.pdf`);
-    expect(receivedFiles).not.toContain(`despesas/${historical}-documento.pdf`);
-    expect(receivedFiles.filter(name => name.includes("/anexos/"))).toHaveLength(3);
+    expect(receivedFiles.get("extrato-bancario.pdf")).toEqual(statementBytes);
+    expect(receivedFiles.get(`despesas - ${expense}-comprovante-bancario.pdf`)).toEqual(bytes);
+    expect(receivedFiles.get(`despesas - ${december.id}-comprovante-bancario.pdf`)).toEqual(bytes);
+    expect(receivedFiles.has(`despesas - ${historical}-documento.pdf`)).toBe(false);
+    expect([...receivedFiles.keys()].filter(name => name.includes(" - anexos - "))).toHaveLength(3);
+    const finalUrl = (await owner.getByRole("link", { name: "Baixar prestação em PDF único" }).getAttribute("href"))!;
+    expect(await (await owner.request.get(finalUrl)).body()).toEqual(submitted);
     expect(calls.find(call => call.path.endsWith("/prestacoes"))?.period).toBe("Novembro a dezembro de 2026");
     expect(calls.filter(call => call.path.includes("/integracao/")).every(call => call.signature === `sha256=${call.expected}`)).toBe(true);
     expect(calls.find(call => call.path.endsWith("/prestacoes"))?.account).toBe(account);

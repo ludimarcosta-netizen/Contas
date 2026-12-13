@@ -60,7 +60,7 @@ export function EntityForm() {
   </form>;
 }
 
-type Member = { id: number; name: string | null; email: string; position: string | null };
+type Member = { id: number; name: string | null; email: string; position: string | null; has_signer: number };
 
 export function EntityAccordion({ id, name, members, children }: {
   id: number;
@@ -141,6 +141,8 @@ function MemberEditor({ entity, members }: { entity: number; members: Member[] }
         <label>Nome do responsável<input name="name" defaultValue={member.name ?? ""} required minLength={2} maxLength={160} /></label>
         <label>E-mail do responsável<input name="email" type="email" defaultValue={member.email} required maxLength={254} /></label>
         <label>Cargo na entidade<input name="position" defaultValue={member.position ?? ""} maxLength={100} placeholder="Ex.: Presidente" /></label>
+        <label>CPF para vínculo de assinatura no Tramita<input name="signerCpf" inputMode="numeric" autoComplete="off" maxLength={14} /></label>
+        {!!member.has_signer && <label className="entity-confirm"><input type="checkbox" name="unlinkSigner" /> Remover vínculo de assinatura atual</label>}
         <p>Trocar o e-mail substitui o responsável e encerra o acesso da conta anterior.</p>
         <div className="entity-dialog-actions">
           <button disabled={pending}>Salvar responsável</button>
@@ -159,6 +161,7 @@ export function MemberForm({ entities }: { entities: { id: number; name: string 
     </select></label>
     <label>Nome do responsável<input name="name" autoComplete="off" required minLength={2} maxLength={160} /></label>
     <label>Cargo na entidade<input name="position" maxLength={100} placeholder="Ex.: Presidente" /></label>
+    <label>CPF para vínculo de assinatura no Tramita<input name="signerCpf" inputMode="numeric" autoComplete="off" maxLength={14} /></label>
     <label>E-mail do responsável<input name="email" type="email" autoComplete="off" required maxLength={254} /></label>
     {result.error && <p className="notice" role="alert">{result.error}</p>}
     {result.password && <div className="notice" role="status">

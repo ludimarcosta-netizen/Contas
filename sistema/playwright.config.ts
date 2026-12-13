@@ -15,6 +15,7 @@ export default defineConfig({
     env: {
       COOKIE_SECURE: "false",
       ACCOUNTING_TRAMITA_URL: "http://127.0.0.1:3107",
+      ACCOUNTING_TRAMITA_PORTAL_URL: "http://127.0.0.1:3200",
       ACCOUNTING_TRAMITA_SECRET: "contas-test".repeat(4),
       ACCOUNTING_OLLAMA_URL: "http://127.0.0.1:3107",
     },

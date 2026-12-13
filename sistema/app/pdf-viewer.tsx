@@ -14,7 +14,7 @@ export function PdfViewer({ children }: { children: ReactNode }) {
     dialog.current?.showModal();
   }
 
-  const previewUrl = document ? document.href + "?visualizar=1" : "";
+  const previewUrl = document ? document.href + (document.href.includes("?") ? "&" : "?") + "visualizar=1" : "";
   return <Preview.Provider value={open}>
     {children}
     <dialog className="pdf-dialog" ref={dialog} aria-labelledby="pdf-dialog-title" onClose={() => setDocument(null)}>
@@ -33,9 +33,10 @@ export function PdfViewer({ children }: { children: ReactNode }) {
   </Preview.Provider>;
 }
 
-export function PdfLink({ id, title }: { id: number; title: string }) {
+export function PdfLink(props: { title: string } & ({ id: number } | { href: string })) {
   const open = useContext(Preview);
-  const href = "/notas/" + id;
+  const { title } = props;
+  const href = "id" in props ? "/notas/" + props.id : props.href;
   return <a href={href} onClick={event => {
     if (!open || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();

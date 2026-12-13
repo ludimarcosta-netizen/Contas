@@ -49,7 +49,7 @@ export function RecentExpenses({ expenses, attachments, expanded, page, pages, t
             <button className="secondary">Salvar novo documento</button>
           </form>
         </details>}
-        {Boolean(row.has_receipt) && <p><a href={`/painel/prestacoes/arquivos/${row.id}?tipo=comprovante`}>Baixar recibo ou comprovante bancário</a></p>}
+        {Boolean(row.has_receipt) && <p><PdfLink href={`/painel/prestacoes/arquivos/${row.id}?tipo=comprovante`} title="Visualizar recibo ou comprovante bancário (PDF)" /></p>}
         {Boolean(row.can_edit) && <form className="stack" action={addExpenseReceipt.bind(null, row.id, currentView)}>
           <label>Recibo ou comprovante bancário (PDF, até 5 MB)<input type="file" name="receipt" accept="application/pdf,.pdf" required /></label>
           <button className="secondary">{row.has_receipt ? "Substituir recibo" : "Salvar recibo"}</button>

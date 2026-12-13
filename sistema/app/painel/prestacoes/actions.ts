@@ -1,22 +1,70 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { tramitaRequest } from "../../../lib/tramita";
+import { tramitaPortalUrl, tramitaRequest } from "../../../lib/tramita";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireAccount, requireAdmin } from "../../../lib/auth";
 import { accountingReports, closeReport, closeYear, letterDetails, openReport, openYear, reportExpenses, saveReceipt, tramitaAccount } from "../../../lib/accounting";
 import { database } from "../../../lib/database.mjs";
-import { readPdf } from "../../../lib/expenses";
+import { readPdf, replaceExpensePdf } from "../../../lib/expenses";
 import { accountingCompany, suggestLetterText } from "../../../lib/accounting-delivery";
 import { entityLogoRevision } from "../../../lib/logos";
 import { letterContent, letterContentSchema } from "../../../lib/letter-content";
 import { entityStationery } from "../../../lib/stationery";
 import { accountingPeriod } from "../../format";
+import { PDFDocument } from "pdf-lib";
+import { bankStatementLimit } from "../../../lib/accounting-bundle";
 
 const yearInput = z.coerce.number().int().min(1900).max(2100);
 const idInput = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const feedback = (key: string, id?: number) => redirect(`/painel/prestacoes?retorno=${key}${id ? `#prestacao-${id}` : ""}`);
+const signatureInput = z.discriminatedUnion("method", [
+  z.object({ method: z.literal("simple"), password: z.string().min(1).max(128) }),
+  z.object({ method: z.literal("prepare") }),
+  z.object({ method: z.literal("certificate"), cms: z.base64().max(500_000) }),
+]);
+
+export async function signReport(id: number, operation: unknown) {
+  const user = await requireAccount();
+  const request = signatureInput.safeParse(operation);
+  if (!request.success || !idInput.safeParse(id).success) return { error: "Confira os dados da assinatura." };
+  const db = database();
+  const report = db.prepare(`SELECT r.signature_id, r.event_id, r.tramita_account, u.tramita_signer_id
+      FROM accounting_reports r JOIN users u ON u.id = r.closed_by
+      WHERE r.id = ? AND r.entity_id = ? AND r.closed_by = ? AND u.active = 1
+        AND r.closed_at IS NOT NULL AND r.signature_id IS NOT NULL
+        AND r.protocol IS NULL AND r.signature_verification IS NULL
+        AND u.tramita_signer_id = json_extract(r.payload, '$.signature.signer')`)
+    .get(id, user.entity_id, user.id) as
+    { signature_id: string; event_id: string; tramita_account: string; tramita_signer_id: string } | undefined;
+  if (!report) return { error: "Este pedido de assinatura pertence ao responsável que encerrou a prestação." };
+  let response;
+  try {
+    response = await tramitaRequest("/assinatura/operacao", randomUUID(), {
+      ...request.data, account: report.tramita_account, delivery: report.event_id,
+      signature: report.signature_id, signer: report.tramita_signer_id,
+    });
+  } catch {
+    return { error: "O Tramita está indisponível. Tente novamente." };
+  }
+  if (!response.ok) {
+    if (response.status === 429) return { error: "Muitas tentativas de assinatura. Tente novamente em um minuto." };
+    return { error: request.data.method === "simple" && (response.status === 401 || response.status === 403)
+      ? "Confira a senha da sua conta pessoal no Tramita."
+      : "O Tramita não validou a assinatura. Confira sua conta ou seu e-CPF." };
+  }
+  const result = z.union([
+    z.object({ signed: z.literal(true) }),
+    z.object({ hashBase64: z.string().regex(/^[A-Za-z0-9+/]{43}=$/) }),
+  ]).safeParse(await response.json().catch(() => null));
+  if (!result.success) return { error: "Não foi possível ler a resposta de assinatura do Tramita." };
+  if ("signed" in result.data) {
+    db.prepare("UPDATE accounting_reports SET attempts = 0, retry_at = 0, error = NULL WHERE id = ? AND protocol IS NULL")
+      .run(id);
+  }
+  return result.data;
+}
 
 export async function manageYear(form: FormData) {
   const user = await requireAccount();
@@ -47,11 +95,26 @@ export async function uploadReceipt(id: number, expense: number, form: FormData)
   feedback(saveReceipt(user, expense, pdf, id) ? "comprovante" : "estado", id);
 }
 
+export async function replaceReportDocument(id: number, expense: number, form: FormData) {
+  const user = await requireAccount();
+  if (!idInput.safeParse(id).success || !idInput.safeParse(expense).success) return feedback("invalido");
+  const pdf = await readPdf(form.get("pdf"));
+  if (!pdf) return feedback("documentoInvalido", id);
+  let replaced;
+  try {
+    replaced = replaceExpensePdf(user, expense, pdf, id);
+  } catch (error) {
+    if (error instanceof Error && error.message === "ACCOUNTING_CLOSED") return feedback("estado", id);
+    throw error;
+  }
+  feedback(replaced ? "documentoSubstituido" : "estado", id);
+}
+
 export async function reviewLetter(id: number) {
   const user = await requireAccount();
   if (!idInput.safeParse(id).success) return null;
   const report = accountingReports(user.entity_id).find(report => report.id === id && !report.closed_at);
-  if (!report) return null;
+  if (!report?.has_statement) return null;
   const { year, month, end_month: endMonth, object, agreement } = report;
   const account = tramitaAccount(user.entity_id);
   const details = letterDetails(user, year, endMonth);
@@ -76,15 +139,29 @@ export async function finishReport(id: number, form: FormData) {
   const content = letterContentSchema.safeParse(Object.fromEntries(form));
   if (!content.success || form.get("confirm") !== "on") return feedback("invalido", id);
   if (!process.env.ACCOUNTING_OLLAMA_URL || !process.env.ACCOUNTING_TRAMITA_URL ||
-      (process.env.ACCOUNTING_TRAMITA_SECRET?.length ?? 0) < 32) return feedback("integracao", id);
-  feedback(closeReport(user, id, content.data) ?? "encerrada", id);
+      (process.env.ACCOUNTING_TRAMITA_SECRET?.length ?? 0) < 32 || !tramitaPortalUrl("/")) return feedback("integracao", id);
+  const member = database().prepare("SELECT tramita_signer_id FROM users WHERE id = ? AND active = 1")
+    .get(user.id) as { tramita_signer_id: string | null } | undefined;
+  const idSignatario = member?.tramita_signer_id;
+  if (!idSignatario) return feedback("signatario", id);
+  let eligible: Response;
+  try {
+    eligible = await tramitaRequest("/assinatura/elegibilidade", randomUUID(), { id: idSignatario });
+  } catch {
+    return feedback("integracao", id);
+  }
+  if (!eligible.ok) return feedback(eligible.status === 404 || eligible.status === 403 ? "signatario" : "integracao", id);
+  const signer = z.object({ signer: z.uuid() }).safeParse(await eligible.json().catch(() => null));
+  if (!signer.success) return feedback("integracao", id);
+  feedback(closeReport(user, id, content.data, signer.data.signer) ?? "encerrada", id);
 }
 
 export async function retryReport(id: number) {
   const user = await requireAccount();
   if (!idInput.safeParse(id).success) return feedback("invalido");
   database().prepare(`UPDATE accounting_reports SET attempts = 0, retry_at = 0
-    WHERE id = ? AND entity_id = ? AND attempts >= 8 AND delivered_externally = 0 AND protocol IS NULL AND closed_at IS NOT NULL`)
+    WHERE id = ? AND entity_id = ? AND delivered_externally = 0 AND protocol IS NULL AND closed_at IS NOT NULL
+      AND (attempts >= 8 OR (signature_id IS NOT NULL AND signature_verification IS NULL AND error IS NULL))`)
     .run(id, user.entity_id);
   feedback("fila", id);
 }
@@ -117,4 +194,21 @@ export async function uploadSupporting(id: number, form: FormData) {
   const changed = database().prepare(`UPDATE accounting_reports SET supporting_pdf = ?
     WHERE id = ? AND entity_id = ? AND closed_at IS NULL`).run(pdf, id, user.entity_id).changes;
   feedback(changed ? "complemento" : "estado", id);
+}
+
+export async function uploadBankStatement(id: number, form: FormData) {
+  const user = await requireAccount();
+  if (!idInput.safeParse(id).success) return feedback("invalido");
+  const pdf = await readPdf(form.get("statement"), bankStatementLimit);
+  if (!pdf) return feedback("extratoInvalido", id);
+  let pages: number;
+  try {
+    pages = (await PDFDocument.load(pdf)).getPageCount();
+  } catch {
+    return feedback("extratoInvalido", id);
+  }
+  if (!pages) return feedback("extratoInvalido", id);
+  const changed = database().prepare(`UPDATE accounting_reports SET bank_statement = ?
+    WHERE id = ? AND entity_id = ? AND closed_at IS NULL`).run(pdf, id, user.entity_id).changes;
+  feedback(changed ? "extratoSalvo" : "estado", id);
 }
