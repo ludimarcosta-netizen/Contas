@@ -119,7 +119,7 @@ export function publicFundingTerms(entity: number) {
 
 export function publicExpenses(entity: number, year: number | null, month: number | null, creditor: string, term: string, requestedPage: number) {
   const db = database();
-  const pageSize = 20;
+  const pageSize = 10;
   const filter = `WHERE x.entity_id=? AND x.status='published'
     AND (? IS NULL OR x.year=?) AND (? IS NULL OR x.month=?)
     AND (?='' OR instr(normalize_search(c.name),?)>0) AND (?='' OR x.funding_term=?)`;
@@ -128,11 +128,16 @@ export function publicExpenses(entity: number, year: number | null, month: numbe
   const totals = db.prepare(`SELECT count(*) AS count,count(DISTINCT x.creditor_id) AS creditors,
     coalesce(sum(x.cents),0) AS cents ${expenseFrom} ${filter}`).get(...params) as
     { count: number; creditors: number; cents: number };
-  const last = Math.max(1, Math.ceil(totals.count / pageSize));
+  const last = Math.max(1, Math.ceil(totals.creditors / pageSize));
   const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(last, requestedPage)) : 1;
-  const rows = db.prepare(`SELECT ${expenseColumns},x.funding_term ${expenseFrom} ${filter}
-    ORDER BY c.name,x.year DESC,x.month DESC,x.issued DESC,x.id DESC LIMIT ? OFFSET ?`)
-    .all(...params, pageSize, (page - 1) * pageSize) as (Expense & { funding_term: string | null })[];
+  const rows = db.prepare(`WITH creditors_page AS (
+    SELECT DISTINCT c.id,c.name ${expenseFrom} ${filter}
+    ORDER BY c.name,c.id LIMIT ? OFFSET ?
+  )
+    SELECT ${expenseColumns},x.funding_term ${expenseFrom}
+    JOIN creditors_page p ON p.id=x.creditor_id ${filter}
+    ORDER BY c.name,x.year DESC,x.month DESC,x.issued DESC,x.id DESC`)
+    .all(...params, pageSize, (page - 1) * pageSize, ...params) as (Expense & { funding_term: string | null })[];
   return { ...totals, rows, page, last };
 }
 

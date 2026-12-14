@@ -116,7 +116,7 @@ export default async function Portal({ searchParams }: PageProps<"/">) {
           <div><strong>{money(row.cents)}</strong><PdfLink id={row.id} title={documentLabels[row.document_type] + " " + row.invoice + " (PDF)"} /></div>
         </li>)}</ul>
       </details>)}
-      {result.last > 1 && <nav className="pagination" aria-label="Paginação das despesas">
+      {result.last > 1 && <nav className="pagination" aria-label="Paginação dos credores">
         {result.page > 1 && <Link className="secondary" href={pageLink(result.page - 1)}>Anterior</Link>}
         <span>Página {result.page} de {result.last}</span>
         {result.page < result.last && <Link className="secondary" href={pageLink(result.page + 1)}>Próxima</Link>}

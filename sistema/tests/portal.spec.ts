@@ -185,28 +185,32 @@ test("busca e pagina os lançamentos sem limpar o formulário", async ({ page })
 test("mostra todos os termos por padrão e preserva filtros na paginação pública", async ({ page }) => {
   const db = new DatabaseSync(process.env.DATA_FILE!);
   const entity = db.prepare("INSERT INTO entities(name) VALUES ('Entidade Dois Termos') RETURNING id").get()!.id as number;
-  const creditor = db.prepare("INSERT INTO creditors(entity_id,name) VALUES (?,'Fornecedor comum') RETURNING id").get(entity)!.id as number;
+  const creditor = db.prepare("INSERT INTO creditors(entity_id,name) VALUES (?,?) RETURNING id");
   const term = db.prepare("INSERT INTO funding_terms(entity_id,year,number,title,cents) VALUES (?,2026,?,?,?)");
   term.run(entity, "014/2026", "Assistência Social", 40000000);
   term.run(entity, "064/2026", "Fomento municipal", 50000000);
   const expense = db.prepare(`INSERT INTO expenses(entity_id,creditor_id,year,month,invoice,issued,cents,description,pdf,status,funding_term)
     VALUES (?,?,2026,10,?,'2026-10-01',10000,?,?,'published',?)`);
   for (let n = 1; n <= 22; n++) {
-    expense.run(entity, creditor, String(n), "Despesa " + n, Buffer.from("%PDF-1.4\n%%EOF"), n === 1 ? "064/2026" : "014/2026");
+    const id = creditor.get(entity, "Fornecedor " + String(n).padStart(2, "0"))!.id as number;
+    expense.run(entity, id, String(n), "Despesa " + n, Buffer.from("%PDF-1.4\n%%EOF"), n === 22 ? "064/2026" : "014/2026");
+    if (n === 10) expense.run(entity, id, "extra", "Complemento", Buffer.from("%PDF-1.4\n%%EOF"), "014/2026");
   }
   db.close();
 
   await page.goto("/?entidade=" + entity);
   await expect(page.getByLabel("Termo de fomento")).toHaveValue("");
-  await expect(page.getByText(/22 lançamento\(s\)/)).toBeVisible();
+  await expect(page.getByText(/22 credor\(es\) · 23 lançamento\(s\)/)).toBeVisible();
   await expect(page.getByText(/R\$\s*900\.000,00/)).toBeVisible();
-  await expect(page.locator(".entries li")).toHaveCount(20);
+  await expect(page.locator(".creditor-row")).toHaveCount(10);
+  await expect(page.locator(".creditor-row").filter({ hasText: "Fornecedor 10" }).locator(".entries li")).toHaveCount(2);
   await page.getByLabel("Termo de fomento").selectOption("014/2026");
   await page.getByRole("button", { name: "Aplicar filtros" }).click();
-  await expect(page.getByText(/21 lançamento\(s\)/)).toBeVisible();
+  await expect(page.getByText(/21 credor\(es\) · 22 lançamento\(s\)/)).toBeVisible();
   await page.getByRole("link", { name: "Próxima" }).click();
   await expect(page.getByLabel("Termo de fomento")).toHaveValue("014/2026");
-  await expect(page.getByText("Página 2 de 2")).toBeVisible();
+  await expect(page.getByText("Página 2 de 3")).toBeVisible();
   await expect(page.getByText(/R\$\s*900\.000,00/)).toBeVisible();
-  await expect(page.locator(".entries li")).toHaveCount(1);
+  await expect(page.locator(".creditor-row")).toHaveCount(10);
+  await expect(page.locator(".creditor-row").filter({ hasText: "Fornecedor 10" })).toHaveCount(0);
 });
