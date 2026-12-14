@@ -273,3 +273,12 @@ body:has(.pdf-dialog[open]) { overflow: hidden; }
   color: inherit;
 }
 .password-recovery form + form { margin-block: 1.5rem; }
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem;
+  margin-top: 1rem;
+  font-variant-numeric: tabular-nums;
+}

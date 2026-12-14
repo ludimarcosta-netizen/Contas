@@ -112,13 +112,28 @@ export function internalExpenses(entity: number, filters: ExpenseFilters, reques
     .all(...params, pageSize, (page - 1) * pageSize) as (Expense & { has_receipt: number; can_edit: number })[];
   return { expenses, page, pages, total };
 }
-export function publicExpenses(entity: number, year: number | null, month: number | null, creditor: string) {
-  return database().prepare(`SELECT ${expenseColumns} ${expenseFrom} WHERE x.entity_id = ? AND x.status = 'published'
-    AND (? IS NULL OR x.year = ?) AND (? IS NULL OR x.month = ?)
-    ORDER BY c.name, x.year DESC, x.month DESC, x.issued DESC, x.id DESC`)
-    .all(entity, year, year, month, month)
-    .map(row => row as Expense)
-    .filter(row => normalize(row.creditor).includes(normalize(creditor)));
+export function publicFundingTerms(entity: number) {
+  return database().prepare("SELECT year,number,title,cents FROM funding_terms WHERE entity_id=? ORDER BY year DESC,number")
+    .all(entity) as { year: number; number: string; title: string; cents: number }[];
+}
+
+export function publicExpenses(entity: number, year: number | null, month: number | null, creditor: string, term: string, requestedPage: number) {
+  const db = database();
+  const pageSize = 20;
+  const filter = `WHERE x.entity_id=? AND x.status='published'
+    AND (? IS NULL OR x.year=?) AND (? IS NULL OR x.month=?)
+    AND (?='' OR instr(normalize_search(c.name),?)>0) AND (?='' OR x.funding_term=?)`;
+  const search = normalize(creditor);
+  const params = [entity, year, year, month, month, search, search, term, term];
+  const totals = db.prepare(`SELECT count(*) AS count,count(DISTINCT x.creditor_id) AS creditors,
+    coalesce(sum(x.cents),0) AS cents ${expenseFrom} ${filter}`).get(...params) as
+    { count: number; creditors: number; cents: number };
+  const last = Math.max(1, Math.ceil(totals.count / pageSize));
+  const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(last, requestedPage)) : 1;
+  const rows = db.prepare(`SELECT ${expenseColumns},x.funding_term ${expenseFrom} ${filter}
+    ORDER BY c.name,x.year DESC,x.month DESC,x.issued DESC,x.id DESC LIMIT ? OFFSET ?`)
+    .all(...params, pageSize, (page - 1) * pageSize) as (Expense & { funding_term: string | null })[];
+  return { ...totals, rows, page, last };
 }
 
 export { normalize };
