@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { tramitaAccount } from "../../lib/accounting";
 import { linkTramita } from "../painel/prestacoes/actions";
 import { listMembers } from "../../lib/admin";
@@ -20,7 +21,10 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   return <>
     <section className="workspace-intro results">
       <div><h1>Administração geral</h1><p>Cadastro de entidades e responsáveis.</p></div>
-      <form action={logout}><button className="secondary">Sair</button></form>
+      <nav className="workspace-actions" aria-label="Ações da administração">
+        <Link className="secondary" href="/admin/conferencia">Índice de conferência</Link>
+        <form action={logout}><button className="secondary">Sair</button></form>
+      </nav>
     </section>
     {tramita && <p className="notice" role="status">{tramita === "salvo" ? "Conta do Tramita vinculada." : tramita === "duplicado" ? "Conta já vinculada a outra entidade." : "Não foi possível localizar a conta de pessoa jurídica. Confira o CNPJ e a integração."}</p>}
     <div className="dashboard">

@@ -16,6 +16,7 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
   let signed = false;
   const calls: { path: string; signature: string; expected: string; account?: string; period?: string }[] = [];
   const receivedFiles = new Map<string, Buffer>();
+  let receivedConferenceNote: { summary?: string; pdf?: string } | undefined;
   let submitted: Buffer = Buffer.alloc(0);
   let releasePreparation = () => {};
   const preparation = new Promise<void>(resolve => { releasePreparation = resolve; });
@@ -64,6 +65,7 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     }
     expect(data.archive).toBeUndefined();
     expect(data.signature).toBe(signatureId);
+    receivedConferenceNote = data.conferenceNote;
     submitted = Buffer.from(data.pdf, "base64");
     const document = await PDFDocument.load(submitted);
     expect(document.getPageCount()).toBe(10);
@@ -331,6 +333,10 @@ test("fecha novembro e dezembro juntos sem reenviar a competência histórica", 
     expect(calls.find(call => call.path.endsWith("/prestacoes"))?.period).toBe("Novembro a dezembro de 2026");
     expect(calls.filter(call => call.path.includes("/integracao/")).every(call => call.signature === `sha256=${call.expected}`)).toBe(true);
     expect(calls.find(call => call.path.endsWith("/prestacoes"))?.account).toBe(account);
+    expect(receivedConferenceNote?.summary).toContain("ÍNDICE DE CONFERÊNCIA");
+    expect(receivedConferenceNote?.pdf).toBeTruthy();
+    const noteDoc = await PDFDocument.load(Buffer.from(receivedConferenceNote!.pdf!, "base64"));
+    expect(noteDoc.getPageCount()).toBeGreaterThanOrEqual(1);
     await owner.getByRole("listitem").filter({ hasText: "2026 · Aberto" }).getByRole("button", { name: "Encerrar exercício" }).click();
     await expect(owner.getByRole("status")).toContainText("Exercício encerrado");
     await owner.close();

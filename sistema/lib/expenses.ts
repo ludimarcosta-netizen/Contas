@@ -172,6 +172,7 @@ export function replaceExpensePdf(user: Actor, id: number, pdf: Buffer, report?:
         AND r.entity_id = x.entity_id AND r.year = x.year AND x.month BETWEEN r.month AND coalesce(r.end_month, r.month)))`)
       .run(pdf, id, user.entity_id, report ?? null, report ?? null).changes;
     if (!updated) return false;
+    db.prepare("DELETE FROM expense_pdf_inspection WHERE expense_id = ?").run(id);
     db.prepare("INSERT INTO audit(expense_id,user_id,action) VALUES (?,?,'document_replaced')").run(id, user.id);
     return true;
   });

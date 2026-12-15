@@ -8,6 +8,8 @@ import { randomUUID } from "node:crypto";
 import { accountingPeriod } from "../app/format";
 import { database } from "./database.mjs";
 import { entityLogo } from "./logos";
+import { buildConferenceIndex } from "./conference";
+import { buildConferencePdf, buildInternalNoteSummary } from "./conference-export";
 import type { ReportExpense } from "./accounting";
 import type { LetterContent } from "./letter-content";
 import type { Stationery } from "./stationery";
@@ -22,7 +24,8 @@ type Snapshot = {
   expenses: ReportExpense[];
 };
 type Job = { id: number; entity_id: number; event_id: string; payload: string; archive: Uint8Array | null;
-  signature_id: string | null; signature_verification: string | null; submission_pdf: Uint8Array | null };
+  signature_id: string | null; signature_verification: string | null; submission_pdf: Uint8Array | null;
+  conference_note_summary: string | null; conference_note_pdf: Uint8Array | null };
 const letterName = "oficio.pdf";
 const legacyLetterName = "oficio-e-relacao-de-despesas.pdf";
 const isLetter = (name: string) => name === letterName || name === legacyLetterName;
@@ -143,11 +146,27 @@ async function deliver(job: Job) {
     if (submission.byteLength > accountingBundleLimit) throw new Error("pdf-grande");
     db.prepare("UPDATE accounting_reports SET submission_pdf = ? WHERE id = ?").run(submission, job.id);
   }
+  let noteSummary = job.conference_note_summary;
+  let notePdf = job.conference_note_pdf;
+  if (!noteSummary || !notePdf) {
+    const conference = await buildConferenceIndex({
+      entityId: job.entity_id,
+      year: snapshot.year,
+      upToMonth: endMonth,
+      includeWithdrawn: true,
+    });
+    const highlightKey = `report:${job.id}`;
+    noteSummary = buildInternalNoteSummary(conference, month, highlightKey);
+    notePdf = await buildConferencePdf(conference, { highlightParcelKey: highlightKey, periodLabel: month });
+    db.prepare("UPDATE accounting_reports SET conference_note_summary = ?, conference_note_pdf = ? WHERE id = ?")
+      .run(noteSummary, notePdf, job.id);
+  }
   const response = await tramitaRequest("/prestacoes", job.event_id, {
     account: snapshot.account, period: month, object: snapshot.object, agreement: snapshot.agreement,
     authorization: snapshot.authorization,
     ...(submission ? { pdf: Buffer.from(submission).toString("base64") } : { archive: Buffer.from(archive).toString("base64") }),
     ...(job.signature_id && { signature: job.signature_id }),
+    conferenceNote: { summary: noteSummary, pdf: Buffer.from(notePdf).toString("base64") },
   });
   if (!response.ok) throw new Error(`tramita-${response.status}`);
   const { protocol } = await response.json();
@@ -165,7 +184,7 @@ export async function processAccountingDelivery() {
     const job = db.prepare(`UPDATE accounting_reports SET attempts = attempts + 1, retry_at = unixepoch() + 300
       WHERE id = (SELECT id FROM accounting_reports WHERE closed_at IS NOT NULL AND protocol IS NULL
         AND delivered_externally = 0 AND payload IS NOT NULL AND retry_at <= unixepoch() AND attempts < 8 ORDER BY id LIMIT 1)
-      RETURNING id, entity_id, event_id, payload, archive, signature_id, signature_verification, submission_pdf`).get() as Job | undefined;
+      RETURNING id, entity_id, event_id, payload, archive, signature_id, signature_verification, submission_pdf, conference_note_summary, conference_note_pdf`).get() as Job | undefined;
     if (!job) return;
     try {
       await deliver(job);

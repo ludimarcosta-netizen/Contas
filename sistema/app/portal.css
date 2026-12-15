@@ -282,3 +282,51 @@ body:has(.pdf-dialog[open]) { overflow: hidden; }
   margin-top: 1rem;
   font-variant-numeric: tabular-nums;
 }
+
+.conference-workspace { display: grid; gap: 1rem; padding-bottom: 2rem; }
+.conference-filter-form { align-items: end; }
+.conference-checkbox { display: flex; align-items: center; gap: .5rem; min-height: 44px; flex: 1 1 14rem; }
+.conference-checkbox input { width: auto; }
+.conference-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: .85rem; }
+.conference-kpi { padding: .75rem .9rem; border-radius: 10px; background: var(--background); border: 1px solid var(--line); }
+.conference-kpi strong { display: block; font-size: 1.35rem; color: var(--deep); font-variant-numeric: tabular-nums; }
+.conference-kpi strong.kpi-critical { color: var(--danger); }
+.conference-kpi strong.kpi-warning { color: #9a5b00; }
+.conference-chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.alert-chip { display: inline-flex; align-items: center; gap: .45rem; padding: .38rem .72rem; border-radius: 999px; border: 1px solid var(--line); background: var(--background); text-decoration: none; font-size: .84rem; color: var(--ink); }
+.alert-chip strong { font-variant-numeric: tabular-nums; }
+.alert-chip.severity-critical:not(.is-zero) { border-color: #e4b5b8; background: #fdf2f3; color: var(--danger); }
+.alert-chip.severity-warning:not(.is-zero) { border-color: #ebd39f; background: #fef9ec; color: #7c4a03; }
+.alert-chip.severity-info:not(.is-zero) { border-color: var(--accent-line); background: var(--pale); color: var(--deep); }
+.alert-chip.is-zero { opacity: .62; }
+.alert-chip.is-active { outline: 2px solid var(--deep); font-weight: 700; }
+.conference-global-alerts { display: grid; gap: .5rem; list-style: none; padding: 0; }
+.conference-alert-box { display: grid; gap: .15rem; padding: .55rem .75rem; border-radius: 8px; border-left: 3px solid var(--line); background: var(--background); font-size: .88rem; }
+.conference-alert-box.severity-critical { border-left-color: var(--danger); background: #fdf2f3; }
+.conference-alert-box.severity-critical strong { color: var(--danger); }
+.conference-alert-box.severity-warning { border-left-color: #b46d05; background: #fef9ec; }
+.conference-alert-box.severity-warning strong { color: #7c4a03; }
+.conference-alert-box.severity-info { border-left-color: var(--deep); background: var(--pale); }
+.conference-total { font-variant-numeric: tabular-nums; color: var(--deep); }
+.conference-creditor > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.conference-creditor-title { display: grid; min-width: 0; flex: 1 1 14rem; font-weight: 700; color: var(--deep); }
+.conference-creditor-badges { display: flex; flex-wrap: wrap; gap: .35rem; }
+.conference-creditor > summary > strong { float: none; margin-left: auto; }
+.alert-badge { display: inline-flex; align-items: center; padding: .15rem .5rem; border-radius: 6px; font-size: .76rem; font-weight: 700; }
+.alert-badge.severity-critical { background: #fdf2f3; color: var(--danger); border: 1px solid #e4b5b8; }
+.alert-badge.severity-warning { background: #fef9ec; color: #7c4a03; border: 1px solid #ebd39f; }
+.alert-badge.severity-info { background: var(--pale); color: var(--deep); border: 1px solid var(--accent-line); }
+.conference-entries { list-style: none; padding: 0; display: grid; gap: .6rem; margin-top: .6rem; }
+.conference-entry { padding: .8rem; border-radius: 8px; border: 1px solid var(--line); background: var(--background); display: grid; gap: .55rem; }
+.conference-entry.has-critical { border-color: #e4b5b8; }
+.conference-entry-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .6rem 1rem; align-items: start; }
+.conference-entry-side { display: grid; justify-items: end; gap: .3rem; margin-inline-start: auto; }
+.conference-entry-value { font-size: 1.05rem; font-variant-numeric: tabular-nums; color: var(--deep); }
+.conference-entry-links { display: flex; flex-wrap: wrap; gap: .35rem .8rem; justify-content: flex-end; }
+.conference-desc { margin-top: .25rem; color: var(--ink); font-size: .9rem; }
+.conference-entry-alerts { list-style: none; padding: 0; display: grid; gap: .35rem; }
+@media print {
+  .site-header, .site-footer, .conference-no-print { display: none !important; }
+  body { background: #fff; font-size: 12px; }
+  .panel { border-color: #ccc; box-shadow: none; break-inside: avoid; }
+}
