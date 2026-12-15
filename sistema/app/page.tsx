@@ -47,7 +47,6 @@ export default async function Portal({ searchParams }: PageProps<"/">) {
   const selectedTerm = field(query.termo);
   const term = terms.some(row => row.number === selectedTerm) ? selectedTerm : "";
   const result = publicExpenses(selected.id, year, month, creditor, term, Number(field(query.pagina)));
-  const destination = terms.reduce((sum, row) => sum + row.cents, 0);
   const groups = new Map<string, typeof result.rows>();
   function pageLink(page: number) {
     const filters = new URLSearchParams({
@@ -92,7 +91,6 @@ export default async function Portal({ searchParams }: PageProps<"/">) {
       </form>
     </section>
     <section className="panel municipal-transfer">
-      {!!terms.length && <div><h2>Valor total destinado</h2><strong>{money(destination)}</strong></div>}
       <div><h2>Valor Repassado pelo Município</h2>{year && <p>Exercício {year}</p>}</div>
       {transfer ? <strong>{money(transfer.cents)}</strong>
         : <p>{year ? "Valor não informado" : "Selecione um exercício"}</p>}

@@ -189,6 +189,9 @@ test("mostra todos os termos por padrão e preserva filtros na paginação públ
   const term = db.prepare("INSERT INTO funding_terms(entity_id,year,number,title,cents) VALUES (?,2026,?,?,?)");
   term.run(entity, "014/2026", "Assistência Social", 40000000);
   term.run(entity, "064/2026", "Fomento municipal", 50000000);
+  db.exec("INSERT INTO administrators(email,password) VALUES ('repasses@example.test','hash-teste')");
+  db.prepare(`INSERT INTO municipal_transfers(entity_id,year,cents,updated_by)
+    SELECT ?,2026,85000000,id FROM administrators WHERE email='repasses@example.test'`).run(entity);
   const expense = db.prepare(`INSERT INTO expenses(entity_id,creditor_id,year,month,invoice,issued,cents,description,pdf,status,funding_term)
     VALUES (?,?,2026,10,?,'2026-10-01',10000,?,?,'published',?)`);
   for (let n = 1; n <= 22; n++) {
@@ -201,7 +204,7 @@ test("mostra todos os termos por padrão e preserva filtros na paginação públ
   await page.goto("/?entidade=" + entity);
   await expect(page.getByLabel("Termo de fomento")).toHaveValue("");
   await expect(page.getByText(/22 credor\(es\) · 23 lançamento\(s\)/)).toBeVisible();
-  await expect(page.getByText(/R\$\s*900\.000,00/)).toBeVisible();
+  await expect(page.locator(".municipal-transfer strong")).toHaveText(/R\$\s*850\.000,00/);
   await expect(page.locator(".creditor-row")).toHaveCount(10);
   await expect(page.locator(".creditor-row").filter({ hasText: "Fornecedor 10" }).locator(".entries li")).toHaveCount(2);
   await page.getByLabel("Termo de fomento").selectOption("014/2026");
@@ -210,7 +213,7 @@ test("mostra todos os termos por padrão e preserva filtros na paginação públ
   await page.getByRole("link", { name: "Próxima" }).click();
   await expect(page.getByLabel("Termo de fomento")).toHaveValue("014/2026");
   await expect(page.getByText("Página 2 de 3")).toBeVisible();
-  await expect(page.getByText(/R\$\s*900\.000,00/)).toBeVisible();
+  await expect(page.locator(".municipal-transfer strong")).toHaveText(/R\$\s*850\.000,00/);
   await expect(page.locator(".creditor-row")).toHaveCount(10);
   await expect(page.locator(".creditor-row").filter({ hasText: "Fornecedor 10" })).toHaveCount(0);
 });
