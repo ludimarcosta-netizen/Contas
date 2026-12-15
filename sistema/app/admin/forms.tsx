@@ -35,20 +35,41 @@ export function MunicipalAuthorizationForm({ id, authorizations, currentYear }: 
 }) {
   const [result, action, pending] = useActionState(updateMunicipalAuthorization.bind(null, id), null);
   const [year, setYear] = useState(String(currentYear));
-  const [edited, setEdited] = useState<string | undefined>();
-  const stored = authorizations.find(row => String(row.year) === year);
+  const [edited, setEdited] = useState<{ title: string; url: string }[]>();
+  const firstAddedField = useRef<HTMLInputElement>(null);
+  const stored = authorizations.filter(row => String(row.year) === year)
+    .map(({ title, url }) => ({ title: title ?? "", url }));
+  const emptyDocument = { title: "", url: "" };
+  const documents = edited ?? (stored.length ? stored : [emptyDocument]);
+
+  function editDocument(index: number, field: "title" | "url", value: string) {
+    setEdited(documents.map((document, current) => current === index ? { ...document, [field]: value } : document));
+  }
 
   return <form action={action} className="municipal-transfer-form">
-    <fieldset className="form-section">
+    <fieldset className="form-section" disabled={pending}>
       <legend>Base legal e origem do recurso</legend>
       <label>Exercício do documento<input type="number" name="year" min={1900} max={2100} required value={year}
         onChange={event => { setYear(event.target.value); setEdited(undefined); }} /></label>
-      <label className="wide">Título do documento<input key={year} name="title" maxLength={120}
-        defaultValue={stored?.title ?? ""} /></label>
-      <label className="wide">Link do documento<input type="url" name="url" required maxLength={2048}
-        placeholder="https://" value={edited ?? stored?.url ?? ""} onChange={event => setEdited(event.target.value)} /></label>
+      {documents.map(({ title, url }, index) => <div className="wide stack" key={index}>
+        <label>{documents.length === 1 ? "Título do documento" : `Título do documento ${index + 1}`}
+          <input ref={index === documents.length - 1 ? firstAddedField : undefined} name="title" maxLength={120}
+            value={title} onChange={event => editDocument(index, "title", event.target.value)} /></label>
+        <label>{documents.length === 1 ? "Link do documento" : `Link do documento ${index + 1}`}
+          <input type="url" name="url" required maxLength={2048} placeholder="https://"
+            value={url} onChange={event => editDocument(index, "url", event.target.value)} /></label>
+        {documents.length > 1 && <div><button className="secondary" type="button"
+          onClick={() => setEdited(documents.filter((_, current) => current !== index))}>
+          Remover documento {index + 1}
+        </button></div>}
+      </div>)}
+      <div className="wide"><button className="secondary" type="button"
+        onClick={() => {
+          setEdited([...documents, emptyDocument]);
+          requestAnimationFrame(() => firstAddedField.current?.focus());
+        }}>+ Adicionar documento</button></div>
       {result && <p className="notice wide" role={result.error ? "alert" : "status"}>{result.message}</p>}
-      <div className="wide"><button disabled={pending}>{pending ? "Salvando…" : "Salvar documento"}</button></div>
+      <div className="wide"><button disabled={pending}>{pending ? "Salvando…" : documents.length === 1 ? "Salvar documento" : "Salvar documentos"}</button></div>
     </fieldset>
   </form>;
 }

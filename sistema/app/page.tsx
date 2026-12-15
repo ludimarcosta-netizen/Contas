@@ -41,7 +41,7 @@ export default async function Portal({ searchParams }: PageProps<"/">) {
   const monthIndex = months.findIndex((_, i) => String(i + 1) === field(query.mes));
   const month = monthIndex < 0 ? null : monthIndex + 1;
   const transfer = transfers.find(row => row.year === year);
-  const authorization = authorizations.find(row => row.year === year);
+  const documents = authorizations.filter(row => row.year === year);
   const creditor = field(query.credor);
   const terms = fundingTerms.filter(row => year === null || row.year === year);
   const selectedTerm = field(query.termo);
@@ -96,8 +96,12 @@ export default async function Portal({ searchParams }: PageProps<"/">) {
         : <p>{year ? "Valor não informado" : "Selecione um exercício"}</p>}
       <div className="municipal-authorization">
         <h3>Base legal e origem do recurso</h3>
-        {authorization
-          ? <a href={authorization.url} target="_blank" rel="noopener noreferrer">{authorization.title ?? "Consultar documento"}</a>
+        {documents.length
+          ? <div className="stack">{documents.map(({ position, url, title }) => (
+            <a key={position} href={url} target="_blank" rel="noopener noreferrer">
+              {title ?? (documents.length === 1 ? "Consultar documento" : `Consultar documento ${position}`)}
+            </a>
+          ))}</div>
           : <p>{year ? "Link não informado" : "Selecione um exercício"}</p>}
       </div>
     </section>

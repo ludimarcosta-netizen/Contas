@@ -89,6 +89,12 @@ test("administrador cria entidade e vincula responsável com acesso restrito", a
   await dialog.getByLabel("Link do documento").fill("https://example.test/lei");
   await dialog.getByRole("button", { name: "Salvar documento" }).click();
   await expect(dialog.getByText("Documento atualizado.")).toBeVisible();
+  await dialog.getByRole("button", { name: "+ Adicionar documento" }).click();
+  await expect(dialog.getByLabel("Título do documento 2")).toBeFocused();
+  await dialog.getByLabel("Título do documento 2").fill("Lei municipal");
+  await dialog.getByLabel("Link do documento 2").fill("https://example.test/lei-municipal");
+  await dialog.getByRole("button", { name: "Salvar documentos" }).click();
+  await expect(dialog.getByText("Documentos atualizados.")).toBeVisible();
 
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGMMtvrLwMDAxAAGABH4AY6mtO3aAAAAAElFTkSuQmCC", "base64");
   const logoPicker = dialog.getByLabel("Arquivo da logo");
@@ -110,6 +116,7 @@ test("administrador cria entidade e vincula responsável com acesso restrito", a
   await expect(visitor.getByText(/R\$\s*120\.000,50/)).toBeVisible();
   await expect(visitor.getByRole("heading", { name: "Base legal e origem do recurso" })).toBeVisible();
   await expect(visitor.getByRole("link", { name: "Emenda impositiva municipal" })).toHaveAttribute("href", "https://example.test/lei");
+  await expect(visitor.getByRole("link", { name: "Lei municipal" })).toHaveAttribute("href", "https://example.test/lei-municipal");
   const logo = visitor.locator(".entity-heading img");
   await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   const optimizedUrl = new URL((await logo.getAttribute("src"))!, visitor.url());

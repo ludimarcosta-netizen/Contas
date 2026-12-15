@@ -96,7 +96,7 @@ export function letterDetails(user: Actor, year: number, endMonth: number) {
     .get(user.entity_id, year, endMonth) as { cents: number };
   const transfer = db.prepare("SELECT cents FROM municipal_transfers WHERE entity_id = ? AND year = ?")
     .get(user.entity_id, year) as { cents: number } | undefined;
-  const authorization = db.prepare("SELECT url FROM municipal_authorizations WHERE entity_id = ? AND year = ?")
+  const authorization = db.prepare("SELECT url FROM municipal_authorizations WHERE entity_id = ? AND year = ? AND position = 1")
     .get(user.entity_id, year) as { url: string } | undefined;
   return { representative: member.name ?? member.email, position: member.position, accumulated: accumulated.cents,
     transfer: transfer?.cents ?? null, authorization: authorization?.url ?? null };

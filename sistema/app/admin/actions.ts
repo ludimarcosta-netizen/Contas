@@ -80,19 +80,24 @@ export async function updateMunicipalTransfer(id: number, _previous: EntityUpdat
 export async function updateMunicipalAuthorization(id: number, _previous: EntityUpdate, form: FormData): Promise<EntityUpdate> {
   const admin = await requireAdmin();
   const year = z.coerce.number().int().min(1900).max(2100).safeParse(form.get("year"));
-  const address = z.string().trim().max(2048).safeParse(form.get("url"));
-  const title = z.string().trim().max(120).safeParse(form.get("title") ?? "");
-  if (!title.success) return { message: "Use até 120 caracteres no título do documento.", error: true };
-  const url = address.success ? URL.parse(address.data) : null;
-  if (!year.success || !url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+  const urls = form.getAll("url");
+  const titles = form.getAll("title");
+  const documentSchema = z.object({
+    title: z.string().trim().max(120).transform(value => value || null),
+    url: z.string().trim().max(2048).transform(value => URL.parse(value))
+      .refine(url => url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password)
+      .transform(url => url!.href),
+  });
+  const documents = z.array(documentSchema).min(1).safeParse(urls.map((url, index) => ({ url, title: titles[index] ?? "" })));
+  if (!year.success || !documents.success || titles.length > urls.length) {
     return { message: "Informe o exercício e um endereço válido que comece com http:// ou https://.", error: true };
   }
-  if (!Number.isSafeInteger(id) || id < 1 || !saveMunicipalAuthorization(id, year.data, url.href, title.data || null, admin.id)) {
+  if (!Number.isSafeInteger(id) || id < 1 || !saveMunicipalAuthorization(id, year.data, documents.data, admin.id)) {
     return { message: "Entidade indisponível.", error: true };
   }
   revalidatePath("/admin");
   revalidatePath("/");
-  return { message: "Documento atualizado.", error: false };
+  return { message: documents.data.length === 1 ? "Documento atualizado." : "Documentos atualizados.", error: false };
 }
 
 export async function createMember(_previous: MemberResult, form: FormData): Promise<MemberResult> {
