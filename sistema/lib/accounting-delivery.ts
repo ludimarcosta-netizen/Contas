@@ -175,23 +175,36 @@ async function deliver(job: Job) {
 }
 
 let working = false;
+const pendingDelivery = `closed_at IS NOT NULL AND protocol IS NULL
+  AND delivered_externally = 0 AND payload IS NOT NULL AND retry_at <= unixepoch() AND attempts < 8`;
+
 export async function processAccountingDelivery() {
   if (working || !process.env.ACCOUNTING_OLLAMA_URL || !process.env.ACCOUNTING_TRAMITA_URL ||
     (process.env.ACCOUNTING_TRAMITA_SECRET?.length ?? 0) < 32) return;
   working = true;
   try {
+    const pollStarted = performance.now();
     const db = database();
-    const job = db.prepare(`UPDATE accounting_reports SET attempts = attempts + 1, retry_at = unixepoch() + 300
-      WHERE id = (SELECT id FROM accounting_reports WHERE closed_at IS NOT NULL AND protocol IS NULL
-        AND delivered_externally = 0 AND payload IS NOT NULL AND retry_at <= unixepoch() AND attempts < 8 ORDER BY id LIMIT 1)
-      RETURNING id, entity_id, event_id, payload, archive, signature_id, signature_verification, submission_pdf, conference_note_summary, conference_note_pdf`).get() as Job | undefined;
+    const pending = db.prepare(`SELECT id FROM accounting_reports WHERE ${pendingDelivery} ORDER BY id LIMIT 1`)
+      .get() as { id: number } | undefined;
+    const job = pending && db.prepare(`UPDATE accounting_reports SET attempts = attempts + 1, retry_at = unixepoch() + 300
+      WHERE id = ? AND ${pendingDelivery}
+      RETURNING id, entity_id, event_id, payload, archive, signature_id, signature_verification, submission_pdf, conference_note_summary, conference_note_pdf`)
+      .get(pending.id) as Job | undefined;
+    const sqliteMs = Math.round(performance.now() - pollStarted);
+    if (sqliteMs >= 100) console.warn(JSON.stringify({ event: "accounting_delivery_poll_slow", sqliteMs }));
     if (!job) return;
+    const deliveryStarted = performance.now();
+    let status = "ok";
     try {
       await deliver(job);
     } catch (error) {
+      status = "failed";
       const stage = error instanceof Error && /^(documentos|extrato|pdf-grande|tramita-\d{3}|tramita-response|tramita-cadastro|assinatura-indisponivel)$/.test(error.message)
         ? error.message : "indisponível";
       db.prepare("UPDATE accounting_reports SET error = ? WHERE id = ?").run(stage, job.id);
+    } finally {
+      console.info(JSON.stringify({ event: "accounting_delivery_cycle_finished", status, durationMs: Math.round(performance.now() - deliveryStarted) }));
     }
   } finally {
     working = false;

@@ -6,12 +6,24 @@ import { entities, normalize, publicExpenses, publicFundingTerms, publishedYears
 import { municipalAuthorizations, municipalTransfers } from "../lib/transfers";
 import { documentLabels, field, formatDate, money, months } from "./format";
 
+function measureRead<T>(read: () => T): [T, number] {
+  const started = performance.now();
+  const result = read();
+  return [result, performance.now() - started];
+}
+
+function logSlowPortalRead(view: "directory" | "entity", duration: number) {
+  if (duration < 100) return;
+  console.warn(JSON.stringify({ event: "portal_read_slow", view, sqliteMs: Math.round(duration) }));
+}
+
 export default async function Portal({ searchParams }: PageProps<"/">) {
   await connection();
   const query = await searchParams;
-  const organizations = entities();
+  const [organizations, directoryDuration] = measureRead(entities);
   const selected = organizations.find(row => String(row.id) === field(query.entidade));
   if (!selected) {
+    logSlowPortalRead("directory", directoryDuration);
     const search = field(query.busca);
     const rows = organizations.filter(row => normalize(row.name).includes(normalize(search)));
     return <>
@@ -33,10 +45,13 @@ export default async function Portal({ searchParams }: PageProps<"/">) {
     </>;
   }
 
-  const transfers = municipalTransfers(selected.id);
-  const authorizations = municipalAuthorizations(selected.id);
-  const fundingTerms = publicFundingTerms(selected.id);
-  const years = Array.from(new Set([...publishedYears(selected.id), ...transfers, ...authorizations, ...fundingTerms].map(row => row.year))).sort((a, b) => b - a);
+  const [{ transfers, authorizations, fundingTerms, expenseYears }, metadataDuration] = measureRead(() => ({
+    transfers: municipalTransfers(selected.id),
+    authorizations: municipalAuthorizations(selected.id),
+    fundingTerms: publicFundingTerms(selected.id),
+    expenseYears: publishedYears(selected.id),
+  }));
+  const years = Array.from(new Set([...expenseYears, ...transfers, ...authorizations, ...fundingTerms].map(row => row.year))).sort((a, b) => b - a);
   const year = (query.exercicio === undefined ? years[0] : years.find(item => String(item) === field(query.exercicio))) ?? null;
   const monthIndex = months.findIndex((_, i) => String(i + 1) === field(query.mes));
   const month = monthIndex < 0 ? null : monthIndex + 1;
@@ -46,7 +61,9 @@ export default async function Portal({ searchParams }: PageProps<"/">) {
   const terms = fundingTerms.filter(row => year === null || row.year === year);
   const selectedTerm = field(query.termo);
   const term = terms.some(row => row.number === selectedTerm) ? selectedTerm : "";
-  const result = publicExpenses(selected.id, year, month, creditor, term, Number(field(query.pagina)));
+  const [result, expensesDuration] = measureRead(() =>
+    publicExpenses(selected.id, year, month, creditor, term, Number(field(query.pagina))));
+  logSlowPortalRead("entity", directoryDuration + metadataDuration + expensesDuration);
   const groups = new Map<string, typeof result.rows>();
   function pageLink(page: number) {
     const filters = new URLSearchParams({
