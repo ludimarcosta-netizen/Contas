@@ -13,7 +13,9 @@ export function database() {
   mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   try {
-    db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON");
+    // WAL: leitores do portal nao esperam gravacoes (cargas, importacoes, fila). A conexao e sincrona,
+    // entao uma espera por lock congela todas as requisicoes do processo.
+    db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 134217728; PRAGMA foreign_keys = ON");
     db.function("normalize_search", { deterministic: true }, normalize);
     if (db.prepare("PRAGMA user_version").get().user_version < 25) {
       db.exec("BEGIN IMMEDIATE");

@@ -37,7 +37,7 @@ docker compose cp portal:/tmp/portal-backup.sqlite ./portal-backup.sqlite
 docker compose exec portal rm -f /tmp/portal-backup.sqlite
 ```
 
-Para restaurar, valide a cópia, guarde um backup do estado atual e pare os processos que escrevem no banco. Restaure para um diretório ou volume limpo, usando o nome `portal.sqlite` e com permissão de escrita para o usuário da aplicação. Suba a instância e confira login, consultas e downloads antes de colocá-la em uso. Evite copiar o arquivo principal enquanto o SQLite estiver em uso.
+Para restaurar, valide a cópia, guarde um backup do estado atual e pare os processos que escrevem no banco. Restaure para um diretório ou volume limpo, usando o nome `portal.sqlite` e com permissão de escrita para o usuário da aplicação. Suba a instância e confira login, consultas e downloads antes de colocá-la em uso. Evite copiar o arquivo principal enquanto o SQLite estiver em uso. O banco usa modo WAL: nunca copie só `portal.sqlite` com a aplicação ligada, pois parte dos dados fica em `portal.sqlite-wal`. Use o comando de backup acima.
 
 SQLite é adequado ao piloto com uma instância e baixa concorrência de escrita. Para produção com gravações simultâneas ou múltiplas réplicas, prefira PostgreSQL pela concorrência e pelas opções de operação e backup.
 
